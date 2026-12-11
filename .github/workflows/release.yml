@@ -170,15 +170,11 @@ jobs:
             gh release upload "$TAG" \
               "/tmp/soc-dist/Soc智能限频_${{ steps.meta.outputs.ver_file }}.zip" \
               "/tmp/soc-dist/Soc智能限频_${{ steps.meta.outputs.ver_file }}.apk" \
-              "/tmp/soc-dist/socfreqd" \
-              "/tmp/soc-dist/ktufps" \
               --clobber
           else
             gh release create "$TAG" \
               "/tmp/soc-dist/Soc智能限频_${{ steps.meta.outputs.ver_file }}.zip" \
               "/tmp/soc-dist/Soc智能限频_${{ steps.meta.outputs.ver_file }}.apk" \
-              "/tmp/soc-dist/socfreqd" \
-              "/tmp/soc-dist/ktufps" \
               --title "Soc-Freqcap ${{ steps.meta.outputs.version }}" \
               --notes-file /tmp/release_notes.md
           fi

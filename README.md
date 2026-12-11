@@ -5,21 +5,43 @@
 **按百分比给 CPU / GPU 封顶，进游戏自动交还系统**
 
 [![License](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/Version-V2.6%20Beta1-2f6bff.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-V2.6%20Beta2-2f6bff.svg)](CHANGELOG.md)
 [![Platform](https://img.shields.io/badge/Platform-Android%20%C2%B7%20arm64--v8a-3ddc84.svg)](#安装)
-[![Root](https://img.shields.io/badge/Root-KernelSU%20%7C%20Magisk%20%7C%20APatch-orange.svg)](#安装)
+[![Root](https://img.shields.io/badge/Root-SukiSU%20%7C%20KernelSU%20%7C%20Magisk%20%7C%20APatch-orange.svg)](#安装)
 
-适用于 KernelSU / Magisk / APatch 的调频模块，附带深度睡眠与独立 Android 控制端。
+适用于 SukiSU Ultra / KernelSU / Magisk / APatch 的调频模块，附带深度睡眠与独立 Android 控制端。
 
-版本：V2.6 Beta1（本地测试）
+版本：V2.6 Beta2（26002 · 社区优化版）
 
-作者：梦笙Mess1on & Ktwo　·　[文档](#文档)　·　[配置](#配置)　·　[许可](#许可)
+原作：梦笙Mess1on & Ktwo ｜ Fork 维护：hyhylance　·　[本分支优化](#v26-beta2-优化内容)　·　[安装](#安装)　·　[文档](#文档)　·　[许可](#许可)
 
 </div>
 
-> 此分支提供 [KTU / 账号 / AI 提示词预览源码](docs/ktu-cloud-preview.md)。正式发布及 OTA 仍由上游主分支维护。
+> 本仓库基于上游 `Mess1on/Soc-Freqcap`（`V2.6 Beta1`，commit `0eda06d`）进行深度调优与问题修复，并配置了 GitHub Actions 自动测试、交叉编译与一键打包发布。在 SukiSU / KernelSU / Magisk 中**直接刷入 Release 中的模块 `.zip` 压缩包即可**（压缩包内已自动打入重新编译的核心守护 `socfreqd`、`ktufps` 与配套控制端 `soc_freqcap.apk`）。
 
 ---
+
+## V2.6 Beta2 优化内容
+
+相比上游 `V2.6 Beta1`，本分支针对高频旗舰平台（如 SM8850 Oryon）、日常能效与后台唤醒重点修正了以下内容（详细条目见 [CHANGELOG.md](CHANGELOG.md)）：
+
+- **智能调度与高频 SoC（SM8850 等）适配**：
+  - 限制 `fsm_scale_khz()` 在非满血状态（`w < 1.0`）相对 `2.03GHz` 参考核的向上放大倍率至 `1.35x`，避免 `3.6GHz+` 超大核/大核轻中载档位被过度拉高。
+  - 新增 `smart_gpu_busy_pct()`，结合 KGSL 实时频点与当前允许帽归一化 GPU 占用率，避免低频滑屏时触发虚高负载误升重载档。
+  - 修复智能学习会话向 `lrn_sess_tick()` 传递实时放电电流 `batt_current_ma_now()`；熄屏微调 `adapt_screen_off_tick()` 改为读取真实电量与充电状态；熄屏深度空闲检测同步使用自适应电流单位（mA / µA）。
+- **内核调优与 `cpuset` 防抖**：
+  - 修正 `ktune_plan.h`、`socfreqd.c` 与 UI 文案中 `hispeed_load` 预设反转问题：恢复**均衡 `90%`、省电 `95%`**。
+  - 增加 `g_kt_cpuset_on` / `g_kt_cpuset_dyn` 状态追踪，消除切应用/重载配置时对 `/dev/cpuset` 的反复恢复与重写，并防止误清 `adapt.conf` 静态掩码；全交还时同步释放 `kt_extra`。
+- **节点记账、后端与前台识别**：
+  - 移除 `sys_tune_tick()` 对 `wlan_pm` 的无账本裸写，避免与 `wifi_ps_apply()` 冲突；无 GPU Boost 硬件节点交权时准确标记为 `unsupported`。
+  - 删除 `cap_with_cat()` 冗余早退以保留 AI 下限保护；`caps_patrol_v20()` 补充 `CAP_BACKEND` 次级后端同步与外部限频日志区分。
+  - 前台排除清单补充 OPPO/一加小艺/ColorOS 键盘、微信输入法、百度、搜狗、SwiftKey、三星输入法等；`publish_status()` 刷新实时 GPU 读回并对 4 秒内无变化状态去重落盘；修正 `limiter_tick()` 1 秒采样节拍。
+- **深度睡眠与看门狗耗电优化**：
+  - `scripts/deep_sleep.sh` 的 `ds_alarm_soon()` 剥离 `Intent` 的 `act=`/`action ` 字段并收紧正则，避免 ColorOS `NORMAL_SCHEDULE_TASK` 等系统调度误拦深睡；闹钟等待期轮询由 `10s` 退避至 `60s`。
+  - `service.sh` 的 `stale()` 在 `90s` 默认宽限期内跳过拉起 `awk`，看门狗主循环前统一导出设备时区 `TZ`。
+- **分类词库与 CI 自动化发布**：
+  - `app_categories.conf` 新增 `com.bilibili.app.in`、`org.telegram.group`、`com.hupu.games`、`com.baidu.tieba`。
+  - 新增 [.github/workflows/release.yml](.github/workflows/release.yml) 与 [tools/package_release.py](tools/package_release.py)，自动运行主机测试、ARM64 16KB 页对齐静态编译及 Release ZIP/APK 构建。
 
 ## 它做什么
 
@@ -81,9 +103,9 @@
 
 ## 更新
 
-**V2.6 Beta1（26001）仅供本地测试。** 本版没有 `updateJson`，不会通过管理器查询在线更新。[update.json](update.json) 仅记录本地版本，不是稳定版更新清单，也不提供下载地址。待同版本 ZIP 和 APK 验证后，从管理器「从本地安装」选择该 ZIP。
+**V2.6 Beta2（26002）为社区优化构建版本。** 本版同样不写入在线 `updateJson`，不在管理器内自动覆盖更新。[update.json](update.json) 仅记录版本元信息。要更新或安装时，只需从本仓库 [Releases](https://github.com/hyhylance/Soc-Freqcap/releases) 下载最新 `Soc智能限频_V2.6_Beta2.zip`，直接在 **SukiSU Ultra / KernelSU / Magisk / APatch** 中「从本地安装」刷入该 `.zip` 即可（包内已包含配套控制端 APK，升级时自动保留 `/data/adb/soc_freqcap` 已有配置）。
 
-**V2.5 历史安装包：** [夸克网盘](https://pan.quark.cn/s/e746e5bdbb76)（模块 ZIP + 控制端 APK），不是 V2.6 Beta1 升级包。更早版本见 [releases/](releases/)；正式发版流程见 [docs/cli.md](docs/cli.md) 的「版本检查」一节。
+更早版本安装包见 [releases/](releases/)；发版流程见 [docs/cli.md](docs/cli.md) 的「版本检查」一节。
 
 ## 快速开始
 
@@ -171,7 +193,8 @@ $D/socfreqd cores                     # 各簇当前频点与封顶
 
 ## 反馈
 
-- 问题与建议：[GitHub Issues](https://github.com/Mess1on/Soc-Freqcap/issues)
+- 本分支问题反馈：[GitHub Issues](https://github.com/hyhylance/Soc-Freqcap/issues)
+- 上游原项目：[Mess1on/Soc-Freqcap](https://github.com/Mess1on/Soc-Freqcap)
 - 提交问题请附：机型 / 系统 / 管理器版本、`socfreqd status` 输出、`socfreqd.log` 末尾若干行，以及复现步骤。
 - 涉及具体的应用名单或账号信息，请先自行删减。
 

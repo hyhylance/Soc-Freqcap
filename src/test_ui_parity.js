@@ -71,6 +71,7 @@ function context(extra = {}) {
   const s = {
     document: dom, console: { log() {}, warn() {} }, history: { pushState() {}, replaceState() {} },
     addEventListener() {}, removeEventListener() {}, scrollTo() {}, innerHeight: 760,
+    URLSearchParams, URL, location: { search: '', href: '' },
     localStorage: { getItem: k => bag.get(k), setItem: (k,v) => bag.set(k,v), removeItem: k => bag.delete(k) },
     setTimeout(f, ms) { timers.set(++ticks, { f, ms }); return ticks; },
     clearTimeout(id) { timers.delete(id); }, setInterval() {}, clearInterval() {},

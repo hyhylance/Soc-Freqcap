@@ -19,6 +19,7 @@ class ParityApi(unittest.TestCase):
         self.data = self.base / 'data'
         (self.mod / 'webroot').mkdir(parents=True)
         (self.data / 'run').mkdir(parents=True)
+        shutil.copy(ROOT / 'api.sh', self.mod / 'api.sh')
         shutil.copy(ROOT / 'webroot/api.sh', self.mod / 'webroot/api.sh')
         shutil.copy(ROOT / 'socfreq.conf', self.data / 'socfreq.conf')
         shutil.copy(ROOT / 'app_categories.conf', self.data / 'app_categories.conf')
