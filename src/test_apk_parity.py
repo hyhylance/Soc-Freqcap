@@ -8,7 +8,17 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('apk', type=Path)
 args = parser.parse_args()
 root = Path(__file__).resolve().parents[1]
-allowed = {'index.html', 'icon.png', 'reward-wechat.webp', 'reward-alipay.webp'}
+allowed = {
+    'index.html',
+    'soc-features.js',
+    'soc-context.js',
+    'soc-ai-prompts.js',
+    'soc-ai-panel.js',
+    'soc-features.css',
+    'icon.png',
+    'reward-wechat.webp',
+    'reward-alipay.webp',
+}
 expected = {f'assets/webroot/{name}' for name in allowed}
 with ZipFile(args.apk) as apk:
     actual = [entry for entry in apk.namelist() if entry.startswith('assets/') and not entry.endswith('/')]

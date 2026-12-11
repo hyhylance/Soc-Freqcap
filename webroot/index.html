@@ -2411,8 +2411,8 @@ function renderKernelTune(body) {
   if (on) {
     cfgSection(body, '预设说明');
     var info0 = el('div', 'card list');
-    [['均衡', 'hispeed_load 95%；升频 500µs 起，降频不限速'],
-     ['省电', 'hispeed_load 90%；升频更保守，降频不限速']
+    [['均衡', 'hispeed_load 90%；升频 500µs 起，降频不限速'],
+     ['省电', 'hispeed_load 95%；升频更保守，降频不限速']
     ].forEach(function (it) {
       var r = el('div', 'row');
       var l = el('div', 'lbl');

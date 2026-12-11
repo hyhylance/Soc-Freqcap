@@ -52,6 +52,9 @@ static int sf_ktune_checks(const char *dir) {
   sf_check(plan.rows[1].node[KT_UP] == -1 && down >= 0 && !plan.nodes[down].writable,
            "跳过厂商 governor，不接管使用者未确认的共享节点", NULL);
 
+  sf_check(ktune_preset_rate(2, 0, KT_HS, 0) == 95 &&
+           ktune_preset_rate(1, 0, KT_HS, 0) == 90,
+           "预设 hispeed_load：省电 95%、均衡 90%", NULL);
   if (sf_kt_fixture(pol[1].dir, "scaling_governor", "walt\n") ||
       sf_kt_fixture(priv[0], "hispeed_load", "90\n")) return 2;
   cfg.kt_hispeed = 82;

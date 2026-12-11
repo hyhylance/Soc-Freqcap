@@ -222,6 +222,9 @@ ok "$(ds_alarm_soon && echo y || echo n)" "y" "30 分钟内的时钟闹钟会拦
 printf 'RTC_WAKEUP #1: Alarm{abc origWhen %s} component ComponentInfo{com.tencent.mm/.X}\n' \
   "${_soon}000" > "$STATE/alarm"
 ok "$(ds_alarm_soon && echo y || echo n)" "n" "非时钟应用的闹钟不算"
+printf 'RTC_WAKEUP #1: Alarm{abc type 2 origWhen %s} listener Intent{act=advice.intent.action.NORMAL_SCHEDULE_TASK pkg=com.oplus.pantanal.ums}\n' \
+  "${_soon}000" > "$STATE/alarm"
+ok "$(ds_alarm_soon && echo y || echo n)" "n" "调度 action 中的 NORMAL_SCHEDULE_TASK 不误判为闹钟"
 printf 'RTC_WAKEUP #1: Alarm{abc origWhen %s} component ComponentInfo{com.coloros.alarmclock/.Alarm}\n' \
   "${_far}000" > "$STATE/alarm"
 ok "$(ds_alarm_soon && echo y || echo n)" "n" "一小时后的闹钟不用拦"

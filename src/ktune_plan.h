@@ -46,7 +46,7 @@ static int kt_allowed_gov(const char *name) {
    均衡 500µs 全档；省电 超大 1000 / 大 1250 / 中 1500 / 小 1500；降频一律 0。 */
 static long ktune_preset_rate(int style, int tier, int param, long current) {
   if (style != 1 && style != 2) return current;
-  if (param == KT_HS) return style == 2 ? 90 : 95;
+  if (param == KT_HS) return style == 2 ? 95 : 90;
   if (param == KT_DOWN) return 0;
   if (style == 1) return 500;
   static const long sav_up[4] = {1000, 1250, 1500, 1500};  /* big/mid2/mid/little */

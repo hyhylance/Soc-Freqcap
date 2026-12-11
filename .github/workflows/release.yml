@@ -1,0 +1,184 @@
+name: Build Test and Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: 'Publish GitHub Release for current tag or version'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Set up Gradle 9.4.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.4.1'
+
+      - name: Install host test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ripgrep zlib1g-dev
+
+      - name: Locate Android SDK & NDK
+        id: sdk
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ -z "$SDK_ROOT" ] || [ ! -d "$SDK_ROOT" ]; then
+            echo "ANDROID_HOME not found" >&2
+            exit 1
+          fi
+          SDKMANAGER=""
+          for cand in "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
+                      "$SDK_ROOT/cmdline-tools/"*/bin/sdkmanager \
+                      "$SDK_ROOT/tools/bin/sdkmanager"; do
+            if [ -x "$cand" ]; then
+              SDKMANAGER="$cand"
+              break
+            fi
+          done
+          NDK_DIR="${ANDROID_NDK_HOME:-}"
+          if [ -z "$NDK_DIR" ] || [ ! -d "$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin" ]; then
+            NDK_DIR=$(find "$SDK_ROOT/ndk" -maxdepth 1 -mindepth 1 -type d 2>/dev/null | sort -V | tail -n 1 || true)
+          fi
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null || true
+            if [ -z "$NDK_DIR" ] || [ ! -d "$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin" ]; then
+              "$SDKMANAGER" "ndk;27.2.12479018"
+              NDK_DIR="$SDK_ROOT/ndk/27.2.12479018"
+            fi
+            if [ ! -d "$SDK_ROOT/platforms/android-37" ]; then
+              "$SDKMANAGER" "platforms;android-37" || true
+            fi
+          fi
+          LLVM_BIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          if [ ! -x "$LLVM_BIN/aarch64-linux-android21-clang" ]; then
+            echo "aarch64-linux-android21-clang not found under $LLVM_BIN" >&2
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "$LLVM_BIN" >> "$GITHUB_PATH"
+          echo "llvm_bin=$LLVM_BIN" >> "$GITHUB_OUTPUT"
+
+      - name: Run host unit tests
+        run: |
+          make -C native/ktufps OUT=/tmp/ktufps_host test
+          node src/test_ui_parity.js
+          python3 src/test_parity_api.py
+          bash src/test_v25_api.sh
+          bash src/test_watchdog.sh
+          bash src/test_deep_sleep.sh
+          gcc -O1 -Wall -Wno-unused-function -Wno-unused-variable -I tools/musl_shim -DSF_TEST \
+            -o /tmp/test_ai_app_caps src/test_ai_app_caps.c src/icon.c src/appinfo.c src/adapt.c \
+            tools/musl_shim/prop_shim.c -lz
+          /tmp/test_ai_app_caps
+          gcc -O1 -Wall -Wno-unused-function -Wno-unused-variable -I tools/musl_shim -DSF_TEST \
+            -o /tmp/test_real_host src/socfreqd.c src/icon.c src/appinfo.c src/adapt.c \
+            tools/musl_shim/prop_shim.c -lz
+          mkdir -p /tmp/ktune_test_dir
+          /tmp/test_real_host ktune /tmp/ktune_test_dir
+
+      - name: Build static ARM64 binaries (socfreqd & ktufps)
+        run: |
+          mkdir -p /tmp/soc-dist
+          CC="${{ steps.sdk.outputs.llvm_bin }}/aarch64-linux-android21-clang"
+          "$CC" -static -O2 -s -Wall -Wextra -Wl,-z,max-page-size=16384 -lz \
+            -o /tmp/soc-dist/socfreqd src/socfreqd.c src/icon.c src/appinfo.c src/adapt.c
+          node tools/fix_tls_align.js /tmp/soc-dist/socfreqd
+          pwsh -File tools/check_loadable.ps1 /tmp/soc-dist/socfreqd static
+          "$CC" -fsyntax-only -Wall -Wno-unused-function -Wno-unused-variable -DSF_TEST \
+            -I src src/socfreqd.c src/icon.c src/appinfo.c src/adapt.c
+          make -C native/ktufps clean
+          make -C native/ktufps CC="$CC" OUT=/tmp/ktufps_arm64 LDFLAGS="-static -s -Wl,-z,max-page-size=16384" all
+          cp /tmp/ktufps_arm64/ktufps /tmp/soc-dist/ktufps
+
+      - name: Build release APK & verify WebUI asset parity
+        id: meta
+        run: |
+          VER=$(sed -n 's/^version=//p' module.prop | head -n 1 | tr -d '\r')
+          VER_FILE=$(printf '%s' "$VER" | tr ' ' '_')
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "ver_file=$VER_FILE" >> "$GITHUB_OUTPUT"
+          gradle -p app --no-daemon assembleRelease
+          APK_SRC="app/app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$APK_SRC" ]; then
+            APK_SRC=$(find app/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)
+          fi
+          cp "$APK_SRC" "/tmp/soc-dist/Soc智能限频_${VER_FILE}.apk"
+          python3 src/test_apk_parity.py "/tmp/soc-dist/Soc智能限频_${VER_FILE}.apk"
+
+      - name: Package flashable module ZIP
+        run: |
+          python3 tools/package_release.py \
+            --daemon /tmp/soc-dist/socfreqd \
+            --probe /tmp/soc-dist/ktufps \
+            --apk "/tmp/soc-dist/Soc智能限频_${{ steps.meta.outputs.ver_file }}.apk" \
+            --out "/tmp/soc-dist/Soc智能限频_${{ steps.meta.outputs.ver_file }}.zip"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: SocFreqcap-${{ steps.meta.outputs.ver_file }}
+          path: |
+            /tmp/soc-dist/Soc智能限频_${{ steps.meta.outputs.ver_file }}.zip
+            /tmp/soc-dist/Soc智能限频_${{ steps.meta.outputs.ver_file }}.apk
+            /tmp/soc-dist/socfreqd
+            /tmp/soc-dist/ktufps
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.create_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "$GITHUB_REF" != refs/tags/* ]]; then
+            TAG="v2.6-beta2"
+            git tag -f "$TAG"
+            git push -f origin "$TAG"
+          fi
+          awk 'BEGIN{p=0} /^## /{if(p)exit; p=1} p{print}' CHANGELOG.md > /tmp/release_notes.md
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              "/tmp/soc-dist/Soc智能限频_${{ steps.meta.outputs.ver_file }}.zip" \
+              "/tmp/soc-dist/Soc智能限频_${{ steps.meta.outputs.ver_file }}.apk" \
+              "/tmp/soc-dist/socfreqd" \
+              "/tmp/soc-dist/ktufps" \
+              --clobber
+          else
+            gh release create "$TAG" \
+              "/tmp/soc-dist/Soc智能限频_${{ steps.meta.outputs.ver_file }}.zip" \
+              "/tmp/soc-dist/Soc智能限频_${{ steps.meta.outputs.ver_file }}.apk" \
+              "/tmp/soc-dist/socfreqd" \
+              "/tmp/soc-dist/ktufps" \
+              --title "Soc-Freqcap ${{ steps.meta.outputs.version }}" \
+              --notes-file /tmp/release_notes.md
+          fi

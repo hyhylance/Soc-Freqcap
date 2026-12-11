@@ -289,7 +289,9 @@ ds_alarm_soon() {
     nows=$(now)
     timeout 3 dumpsys alarm 2>/dev/null | awk -v now="$nows" -v win="$ALARM_GUARD_SEC" '
         /Alarm\{/ {
-            if (tolower($0) !~ /alarmclock|deskclock|calendar|reminder|todo|task/) next
+            line = tolower($0)
+            gsub(/(act=|action )[a-z0-9._-]+/, "", line)
+            if (line !~ /(alarmclock|deskclock|calendar|reminder|(^|[.:\/{= ])(todo|todos|tasks)([.\/}= ]|$))/) next
             if (!match($0, /origWhen[ =][0-9]+/)) next
             s = substr($0, RSTART, RLENGTH)
             sub(/^origWhen[ =]/, "", s)
@@ -1725,7 +1727,10 @@ ds_main() {
         else
             # 前台 sleep 时 TERM 要等它睡完才进 trap（实测 2 秒）。放到后台
             # 再 wait：wait 会被信号立刻打断，关开关时不用白等一个巡检周期。
-            sleep "$POLL_INTERVAL" &
+            # 闹钟等待态每分钟才重查一次 dumpsys alarm，退避到 DS_DOZE_RETRY 省唤醒。
+            _nap="$POLL_INTERVAL"
+            [ "$ds_alarm_wait" = "1" ] && _nap="$DS_DOZE_RETRY"
+            sleep "$_nap" &
             ds_wait_pid=$!
             wait $!
             ds_wait_pid=""

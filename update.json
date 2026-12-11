@@ -1,8 +1,8 @@
 {
-  "version": "V2.6 Beta1",
-  "versionCode": 26001,
+  "version": "V2.6 Beta2",
+  "versionCode": 26002,
   "channel": "local-beta",
   "zipUrl": null,
   "changelog": "CHANGELOG.md",
-  "homepage": "https://github.com/Mess1on/Soc-Freqcap"
+  "homepage": "https://github.com/hyhylance/Soc-Freqcap"
 }

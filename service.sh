@@ -120,6 +120,8 @@ stale() {
   # QUIET_NIGHT_S（缺键时守护默认 300，最高 1800）。阈值必须覆盖最大值，
   # 否则看门狗会把正常长睡的健康守护反复 kill -9。
   _lim=90
+  # 快速路径：心跳还在默认宽限期内就免去拉起 awk 解析 socfreq.conf。
+  [ "$((_now - _mt))" -le "$_lim" ] && return 1
   if [ -f "$DATA/socfreq.conf" ]; then
     _v=$(awk -F= '
       BEGIN { m = 0; q = 300; en = 1 }
@@ -246,6 +248,9 @@ ds_start() {
   # 进程还活着但主循环卡死时，先 kill 旧进程，避免清掉锁文件后跑出两个实例。
   # socfreqd 用 flock 保证单实例，但 flock 只在同一把锁文件上有效。
   # 深度睡眠守护独立成进程，没有心跳文件，只按 pid/cmdline 看护。
+  # deep_sleep / socfreqd 日志均需本地时区，进看门狗主循环前先导出 TZ。
+  TZ=$(getprop persist.sys.timezone 2>/dev/null)
+  [ -n "$TZ" ] && export TZ
   ds_start
   while true; do
     # 入口那次 remove 判断只挡"已经标记卸载后又被调起"这一种情况。

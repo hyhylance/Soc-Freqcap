@@ -1,3 +1,11 @@
+## V2.6 Beta2 ｜ versionCode 26002（社区优化版）
+
+- **内核调优与 cpuset 优化**：修正 `hispeed_load` 预设反转（均衡 `90%`、省电 `95%`，WebUI 文案与代码统一）；新增 `g_kt_cpuset_on` / `g_kt_cpuset_dyn` 状态追踪，修复分类/配置重算时反复恢复并重写 `/dev/cpuset` 以及误清 `adapt.conf` 静态掩码的问题；全交还时同步释放 `kt_extra`。
+- **智能调度与 SM8850 适配**：`fsm_scale_khz()` 在非满血态（`w < 1.0`）限制高频平台相对 `2.03GHz` 基准的向上放大上限至 `1.35x`（避免 Oryon/高频大核轻载档被过度抬高）；新增 `smart_gpu_busy_pct()` 按当前 KGSL 频率/允许帽归一化忙闲率，避免低频滑屏误升重载档；修复熄屏微调读取真实电量与充电状态、AI 学习会话传入实时放电电流、熄屏深度空闲改用自适应电流单位（`batt_current_ma_now`）。
+- **节点记账、辅助限频与前台识别**：移除 `sys_tune_tick()` 对 `wlan_pm` 的无账本裸写，避免与 `wifi_ps_apply` 冲突；修复无 Boost 硬件节点交权时状态显示；修复 `cap_with_cat()` 冗余早退遮蔽 AI 下限保护；为 `caps_patrol_v20()` 补充 `CAP_BACKEND` 次级后端同步与外部限频日志区分；`publish_status()` 刷新实时 GPU 读回并对 4 秒内无变化状态去重落盘；补充主流国内/OEM 输入法（小艺/OPPO 键盘/微信输入法/百度/搜狗/SwiftKey 等）前台排除，修复 `cap` 模式下 `limiter_tick()` 采样时序。
+- **深度睡眠与看门狗**：收紧 `scripts/deep_sleep.sh` 的 `ds_alarm_soon()` 匹配，剥离 `Intent act=/action ` 并排除 `NORMAL_SCHEDULE_TASK` 等系统调度广播误拦截；闹钟等待期将轮询间隔退避至 `60s`；优化 `service.sh` 的 `stale()` 在 `90s` 宽限期内免拉起 `awk`，并在看门狗循环前统一导出设备时区 `TZ`。
+- **分类词库与构建测试**：补充 `com.bilibili.app.in`、`org.telegram.group`、`com.hupu.games`、`com.baidu.tieba`；同步 `src/test_apk_parity.py` 资源校验清单与单元测试；新增 GitHub Actions 自动编译与 Release 发布流程。
+
 ## V2.6 Beta1 ｜ versionCode 26001（本地测试）
 
 - 本地测试版不接入管理器在线更新；`update.json` 仅记录版本，无 ZIP 下载地址，不作为稳定版更新清单发布。

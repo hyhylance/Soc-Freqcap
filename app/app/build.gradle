@@ -48,8 +48,8 @@ android {
         minSdk 23
         targetSdk 34
         // App 版本；设备页另从已安装模块读取核心版本。
-        versionCode 26001
-        versionName 'V2.6 Beta1'
+        versionCode 26002
+        versionName 'V2.6 Beta2'
         def preview = project.findProperty('socPreview') == 'true'
         if (preview) {
             applicationIdSuffix '.ktwo.preview'

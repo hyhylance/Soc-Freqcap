@@ -1,6 +1,6 @@
 id=soc_freqcap
 name=Soc智能限频
-version=V2.6 Beta1
-versionCode=26001
+version=V2.6 Beta2
+versionCode=26002
 author=梦笙Mess1on & Ktwo
 description=按百分比自适配封顶 CPU 各簇与 GPU，支持固定限频与六态智能调度；检测到游戏在前台时自动放开并交还系统调度。任意 SoC，兼容高通 KGSL 与 MTK Mali。控制台由 App 提供，无 WebUI。

@@ -435,14 +435,22 @@ int adapt_screen_off_tick(const struct adapt_cfg *c, int dt) {
   g.temp_m = temp;
   g.stall = 0;
   g.psi_valid = 0;
-  g.charging = 0;
-  g.capacity = -1;
+  g.charging = battery_charging(g_batt_path);
+  {
+    int capacity = -1;
+    char cb[32];
+    if (read_str(g_cap_path, cb, sizeof cb)) {
+      int v = atoi(cb);
+      if (v >= 0 && v <= 100) capacity = v;
+    }
+    g.capacity = capacity;
+  }
   g.psi_steps = 0;
-  g.batt_cut = 0;
+  g.batt_cut = batt_cut_pct(g.capacity, g.charging, c);
   g.chg_on = 0;
   g.chg_pct = 0;
   step_thermal(&g, c, temp);
-  int d = -(g.th_steps * c->th_step);
+  int d = -(g.th_steps * c->th_step) - g.batt_cut;
   if (d < -c->down_max) d = -c->down_max;
   g.delta = d;
   return prev.delta != g.delta;
