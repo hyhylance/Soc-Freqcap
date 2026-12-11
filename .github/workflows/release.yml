@@ -97,11 +97,11 @@ jobs:
           bash src/test_v25_api.sh
           bash src/test_watchdog.sh
           bash src/test_deep_sleep.sh
-          gcc -O1 -Wall -Wno-unused-function -Wno-unused-variable -I tools/musl_shim -DSF_TEST \
+          gcc -O1 -Wall -Wno-unused-function -Wno-unused-variable -I tools/musl_shim -I src -DSF_TEST \
             -o /tmp/test_ai_app_caps src/test_ai_app_caps.c src/icon.c src/appinfo.c src/adapt.c \
             tools/musl_shim/prop_shim.c -lz
           /tmp/test_ai_app_caps
-          gcc -O1 -Wall -Wno-unused-function -Wno-unused-variable -I tools/musl_shim -DSF_TEST \
+          gcc -O1 -Wall -Wno-unused-function -Wno-unused-variable -I tools/musl_shim -I src -DSF_TEST \
             -o /tmp/test_real_host src/socfreqd.c src/icon.c src/appinfo.c src/adapt.c \
             tools/musl_shim/prop_shim.c -lz
           mkdir -p /tmp/ktune_test_dir

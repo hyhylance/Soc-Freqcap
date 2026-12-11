@@ -99,6 +99,7 @@ bl(){ printf '%s\n' "$1" > "$BLD/panel0-backlight/brightness"; }
 bl 0
 
 export PATH="$STUB:$PATH" SOCFREQ_DATA_DIR="$DATA" STUB_STATE="$STATE" DS_BL="$BLD"
+export DS_FB_BLANK="$TMP/no_fb_blank"
 export DS_STATUS="$TMP/status"
 # 台架不跑冻结（PC 没有 cgroup）；冻结本身在真机上用 src/test_freeze.sh 验。
 export DS_FREEZE=0 DS_APPOPS=0
