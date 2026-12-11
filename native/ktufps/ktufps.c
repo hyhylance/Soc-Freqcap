@@ -21,6 +21,8 @@
 
 static volatile sig_atomic_t stopping;
 static int result_only;
+/* Ensure .tdata / PT_TLS start address is 64-byte aligned (skew == 0) for static ARM64 Bionic. */
+static __thread unsigned int ktufps_tls_align_guard __attribute__((used, aligned(64))) = 1;
 static void stop(int sig) { (void)sig; stopping = 1; }
 
 static uint64_t now_ns(void)
@@ -109,6 +111,7 @@ static int output(const struct fps_status *out, pid_t pid, const char *backend,
 
 int main(int argc, char **argv)
 {
+    (void)ktufps_tls_align_guard;
     struct fps_symbol syms[FPS_MAX_SYM];
     if (argc == 2 && (!strcmp(argv[1], "--help") || !strcmp(argv[1], "-h"))) { usage(stdout); return 0; }
     if (argc == 2 && !strcmp(argv[1], "--version")) { puts(VERSION); return 0; }

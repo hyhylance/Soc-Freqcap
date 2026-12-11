@@ -49,9 +49,10 @@ def verify_static_arm64_elf(path: Path, require_tls: bool) -> bytes:
     if not loads or any(p[7] < 16384 or (p[2] - p[3]) % 16384 for p in loads):
         raise ValueError(f'{path}: PT_LOAD segments must support 16 KiB pages')
     tls = [p for p in segs if p[0] == 7]
-    if require_tls:
-        if not tls or any(p[7] < 64 for p in tls):
-            raise ValueError(f'{path}: PT_TLS p_align must be >= 64 for Android static Bionic')
+    if require_tls and not tls:
+        raise ValueError(f'{path}: missing PT_TLS segment for Android static Bionic')
+    if tls and (any(p[7] < 64 for p in tls) or any(p[3] % p[7] != 0 for p in tls)):
+        raise ValueError(f'{path}: PT_TLS must have p_align >= 64 and p_vaddr % p_align == 0 (skew == 0)')
     return body
 
 

@@ -94,9 +94,11 @@ jobs:
           make -C native/ktufps OUT=/tmp/ktufps_host test
           node src/test_ui_parity.js
           python3 src/test_parity_api.py
+          python3 src/test_module_detection.py
           bash src/test_v25_api.sh
           bash src/test_watchdog.sh
           bash src/test_deep_sleep.sh
+          bash src/test_install_merge.sh
           gcc -O1 -Wall -Wno-unused-function -Wno-unused-variable -I tools/musl_shim -I src -DSF_TEST \
             -o /tmp/test_ai_app_caps src/test_ai_app_caps.c src/icon.c src/appinfo.c src/adapt.c \
             tools/musl_shim/prop_shim.c -lz
@@ -135,24 +137,24 @@ jobs:
           if [ ! -f "$APK_SRC" ]; then
             APK_SRC=$(find app/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)
           fi
-          cp "$APK_SRC" "/tmp/soc-dist/Soc智能限频_${VER_FILE}.apk"
-          python3 src/test_apk_parity.py "/tmp/soc-dist/Soc智能限频_${VER_FILE}.apk"
+          cp "$APK_SRC" "/tmp/soc-dist/Soc-Freqcap_${VER_FILE}.apk"
+          python3 src/test_apk_parity.py "/tmp/soc-dist/Soc-Freqcap_${VER_FILE}.apk"
 
       - name: Package flashable module ZIP
         run: |
           python3 tools/package_release.py \
             --daemon /tmp/soc-dist/socfreqd \
             --probe /tmp/soc-dist/ktufps \
-            --apk "/tmp/soc-dist/Soc智能限频_${{ steps.meta.outputs.ver_file }}.apk" \
-            --out "/tmp/soc-dist/Soc智能限频_${{ steps.meta.outputs.ver_file }}.zip"
+            --apk "/tmp/soc-dist/Soc-Freqcap_${{ steps.meta.outputs.ver_file }}.apk" \
+            --out "/tmp/soc-dist/Soc-Freqcap_${{ steps.meta.outputs.ver_file }}.zip"
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: SocFreqcap-${{ steps.meta.outputs.ver_file }}
           path: |
-            /tmp/soc-dist/Soc智能限频_${{ steps.meta.outputs.ver_file }}.zip
-            /tmp/soc-dist/Soc智能限频_${{ steps.meta.outputs.ver_file }}.apk
+            /tmp/soc-dist/Soc-Freqcap_${{ steps.meta.outputs.ver_file }}.zip
+            /tmp/soc-dist/Soc-Freqcap_${{ steps.meta.outputs.ver_file }}.apk
             /tmp/soc-dist/socfreqd
             /tmp/soc-dist/ktufps
 
@@ -168,15 +170,19 @@ jobs:
             git push -f origin "$TAG"
           fi
           awk 'BEGIN{p=0} /^## /{if(p)exit; p=1} p{print}' CHANGELOG.md > /tmp/release_notes.md
+          gh release delete v1.0.0 -y >/dev/null 2>&1 || true
           if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release delete-asset "$TAG" "Soc._V2.6_Beta2.zip" -y >/dev/null 2>&1 || true
+            gh release delete-asset "$TAG" "Soc._V2.6_Beta2.apk" -y >/dev/null 2>&1 || true
+            gh release edit "$TAG" --notes-file /tmp/release_notes.md >/dev/null 2>&1 || true
             gh release upload "$TAG" \
-              "/tmp/soc-dist/Soc智能限频_${{ steps.meta.outputs.ver_file }}.zip" \
-              "/tmp/soc-dist/Soc智能限频_${{ steps.meta.outputs.ver_file }}.apk" \
+              "/tmp/soc-dist/Soc-Freqcap_${{ steps.meta.outputs.ver_file }}.zip" \
+              "/tmp/soc-dist/Soc-Freqcap_${{ steps.meta.outputs.ver_file }}.apk" \
               --clobber
           else
             gh release create "$TAG" \
-              "/tmp/soc-dist/Soc智能限频_${{ steps.meta.outputs.ver_file }}.zip" \
-              "/tmp/soc-dist/Soc智能限频_${{ steps.meta.outputs.ver_file }}.apk" \
+              "/tmp/soc-dist/Soc-Freqcap_${{ steps.meta.outputs.ver_file }}.zip" \
+              "/tmp/soc-dist/Soc-Freqcap_${{ steps.meta.outputs.ver_file }}.apk" \
               --title "Soc-Freqcap ${{ steps.meta.outputs.version }}" \
               --notes-file /tmp/release_notes.md
           fi

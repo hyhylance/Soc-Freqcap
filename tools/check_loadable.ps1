@@ -1,4 +1,4 @@
-# 加载期自检：断言这个 aarch64 ELF 能不能被 Bionic linker 接受。
+﻿# 加载期自检：断言这个 aarch64 ELF 能不能被 Bionic linker 接受。
 #
 # 为什么单独成一个脚本、且不信任任何"构建成功"的报告：
 # 拒载发生在 exec 之前，守护一个字节都没执行，没有 logcat、没有 stderr、
@@ -64,7 +64,7 @@ if($phentsize -lt 56){ "  FAIL e_phentsize=$phentsize 不合常理"; exit 1 }
 
 $PT_INTERP=3; $PT_LOAD=1; $PT_TLS=7
 $hasInterp=$false; $hasTls=$false
-$loadAligns=@(); $tlsAlign=$null
+$loadAligns=@(); $tlsAlign=$null; $tlsVaddr=[uint64]0
 for($i=0;$i -lt $phnum;$i++){
   $o=[int]($phoff + [uint64]$i * $phentsize)
   if($o + 56 -gt $bytes.Length){ "  FAIL 程序头越界"; exit 1 }
@@ -73,7 +73,7 @@ for($i=0;$i -lt $phnum;$i++){
   $align=[BitConverter]::ToUInt64($bytes,$o+48)
   switch($type){
     $PT_INTERP { $hasInterp=$true }
-    $PT_TLS    { $hasTls=$true; $tlsAlign=$align }
+    $PT_TLS    { $hasTls=$true; $tlsAlign=$align; $tlsVaddr=[BitConverter]::ToUInt64($bytes,$o+16) }
     $PT_LOAD   { $loadAligns += $align }
   }
 }
@@ -111,8 +111,11 @@ if($mode -eq 'static' -or $mode -eq 'musl'){
     "  FAIL 没有 PT_TLS —— 静态 libc 通常带 .tdata，读不出 TLS 段说明产物异常"; $bad++
   } elseif($tlsAlign -lt 64){
     "  FAIL PT_TLS p_align = 0x$($tlsAlign.ToString('x')) < 64，Bionic 会拒载"; $bad++
+  } elseif(($tlsVaddr % $tlsAlign) -ne 0){
+    $skew = $tlsVaddr % $tlsAlign
+    "  FAIL PT_TLS p_vaddr = 0x$($tlsVaddr.ToString('x')) skew=$skew != 0（mod $tlsAlign），Bionic 会拒载"; $bad++
   } else {
-    "  ok   PT_TLS p_align = 0x$($tlsAlign.ToString('x')) (>= 64)"
+    "  ok   PT_TLS p_align = 0x$($tlsAlign.ToString('x')) (>= 64, skew=0)"
   }
 } else {
   # 动态版：运行时解析 .so，.tdata 交给 libc.so，所以不该有 PT_TLS

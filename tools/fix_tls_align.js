@@ -58,6 +58,10 @@ function main() {
 
   for (const p of ph) {
     if (p.type === PT_TLS) {
+      if ((p.vaddr % MIN_TLS_ALIGN) !== 0) {
+        console.error(`  TLS vaddr=0x${p.vaddr.toString(16)} 存在偏移 skew=${p.vaddr % MIN_TLS_ALIGN}（mod ${MIN_TLS_ALIGN}），请在 C .tdata 中加 aligned(64) 锚点重编`);
+        process.exit(1);
+      }
       if (p.align < MIN_TLS_ALIGN) {
         const a = consistent(p, MIN_TLS_ALIGN) ? MIN_TLS_ALIGN : p.align;
         if (a === p.align) {
@@ -91,6 +95,7 @@ function main() {
   const tls = after.filter(p => p.type === PT_TLS);
   for (const p of tls) {
     if (p.align < MIN_TLS_ALIGN) { console.error(`  复验失败: TLS align 仍是 ${p.align}`); process.exit(1); }
+    if ((p.vaddr % p.align) !== 0) { console.error(`  复验失败: TLS skew=${p.vaddr % p.align} != 0`); process.exit(1); }
     if (!consistent(p, p.align)) { console.error('  复验失败: TLS offset/vaddr 与 align 不自洽'); process.exit(1); }
   }
   // 只有 PT_LOAD 参与 offset/vaddr 自洽检查。

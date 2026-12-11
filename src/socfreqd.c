@@ -50,6 +50,10 @@ int sf_test_pool_str(const uint8_t *p, size_t n, uint32_t idx,
 #define SF_VERSION "2.6 Beta2"
 #endif
 
+/* Bionic 静态链接要求 .tdata 与 PT_TLS 起始虚拟地址按 64 字节对齐（skew == 0），
+   否则 ARM64 Android loader 会以 alignment is 64 (skew XX) 拒载并 SIGABRT。 */
+static __thread unsigned int sf_tls_align_guard __attribute__((used, aligned(64))) = 1;
+
 /* policy 的容器目录。里面只有 policyN/ 子目录，没有 cpuN/。 */
 #define CPUFREQ "/sys/devices/system/cpu/cpufreq"
 /* 核心的容器目录。逐核路径是 CPUBASE "/cpuN/cpufreq/..."。 */
@@ -10722,6 +10726,7 @@ int main(int argc, char **argv) {
     return 0;
   }
   if (!access(PAUSE_FILE, F_OK)) {
+    (void)sf_tls_align_guard;
     printf("paused\n");
     return 0;
   }

@@ -17,7 +17,7 @@
 
 </div>
 
-> 本仓库基于上游 `Mess1on/Soc-Freqcap`（`V2.6 Beta1`，commit `0eda06d`）进行深度调优与问题修复，并配置了 GitHub Actions 自动测试、交叉编译与一键打包发布。在 SukiSU / KernelSU / Magisk 中**直接刷入 Release 中的模块 `.zip` 压缩包即可**（压缩包内已自动打入重新编译的核心守护 `socfreqd`、`ktufps` 与配套控制端 `soc_freqcap.apk`）。
+> 本仓库基于上游 `Mess1on/Soc-Freqcap`（`V2.6 Beta1`，commit `0eda06d`）进行深度调优与问题修复，并配置了 GitHub Actions 自动测试、交叉编译与一键打包发布。在 SukiSU / KernelSU / Magisk 中**直接刷入 Release 中的 `Soc-Freqcap_V2.6_Beta2.zip` 压缩包即可**（压缩包内已自动打入重新编译的核心守护 `socfreqd`、`ktufps` 与配套控制端 `soc_freqcap.apk`）。
 
 ---
 
@@ -30,8 +30,10 @@
   - 新增 `smart_gpu_busy_pct()`，结合 KGSL 实时频点与当前允许帽归一化 GPU 占用率，避免低频滑屏时触发虚高负载误升重载档。
   - 修复智能学习会话向 `lrn_sess_tick()` 传递实时放电电流 `batt_current_ma_now()`；熄屏微调 `adapt_screen_off_tick()` 改为读取真实电量与充电状态；熄屏深度空闲检测同步使用自适应电流单位（mA / µA）。
 - **内核调优与 `cpuset` 防抖**：
-  - 修正 `ktune_plan.h`、`socfreqd.c` 与 UI 文案中 `hispeed_load` 预设反转问题：恢复**均衡 `90%`、省电 `95%`**。
+  - 确保省电档始终比均衡档压制更保守：省电预设 `hispeed_load=95%`（更高跳频门槛，`1000/1250/1500 µs` 升频间隔）、均衡预设 `hispeed_load=90%`（`500 µs`），与动态封顶（`85%` vs `90%`）、`uclamp.max`（`60/40/20` vs `70/50/30`）及芯片省电预设方向保持一致，并统一 `ktune_plan.h`、`socfreqd.c` 与 UI 文案。
   - 增加 `g_kt_cpuset_on` / `g_kt_cpuset_dyn` 状态追踪，消除切应用/重载配置时对 `/dev/cpuset` 的反复恢复与重写，并防止误清 `adapt.conf` 静态掩码；全交还时同步释放 `kt_extra`。
+- **静态 Bionic 对齐修复**：
+  - 在 `socfreqd` 与 `ktufps` 的 `.tdata` 注入 64 字节对齐锚点，并在 `fix_tls_align.js`、`check_loadable.ps1`、`package_release.py` 增加 `p_vaddr % align == 0`（`skew == 0`）校验，彻底修复 NDK r27 静态产物在 Android 15~17 Bionic loader 下报 `alignment is 64 (skew 24)`（退出码 134）无法启动的问题。
 - **节点记账、后端与前台识别**：
   - 移除 `sys_tune_tick()` 对 `wlan_pm` 的无账本裸写，避免与 `wifi_ps_apply()` 冲突；无 GPU Boost 硬件节点交权时准确标记为 `unsupported`。
   - 删除 `cap_with_cat()` 冗余早退以保留 AI 下限保护；`caps_patrol_v20()` 补充 `CAP_BACKEND` 次级后端同步与外部限频日志区分。
@@ -103,7 +105,7 @@
 
 ## 更新
 
-**V2.6 Beta2（26002）为社区优化构建版本。** 本版同样不写入在线 `updateJson`，不在管理器内自动覆盖更新。[update.json](update.json) 仅记录版本元信息。要更新或安装时，只需从本仓库 [Releases](https://github.com/hyhylance/Soc-Freqcap/releases) 下载最新 `Soc智能限频_V2.6_Beta2.zip`，直接在 **SukiSU Ultra / KernelSU / Magisk / APatch** 中「从本地安装」刷入该 `.zip` 即可（包内已包含配套控制端 APK，升级时自动保留 `/data/adb/soc_freqcap` 已有配置）。
+**V2.6 Beta2（26002）为社区优化构建版本。** 本版同样不写入在线 `updateJson`，不在管理器内自动覆盖更新。[update.json](update.json) 仅记录版本元信息。要更新或安装时，只需从本仓库 [Releases](https://github.com/hyhylance/Soc-Freqcap/releases) 下载最新 `Soc-Freqcap_V2.6_Beta2.zip`，直接在 **SukiSU Ultra / KernelSU / Magisk / APatch** 中「从本地安装」刷入该 `.zip` 即可（包内已包含配套控制端 APK，升级时自动保留 `/data/adb/soc_freqcap` 已有配置）。
 
 更早版本安装包见 [releases/](releases/)；发版流程见 [docs/cli.md](docs/cli.md) 的「版本检查」一节。
 
