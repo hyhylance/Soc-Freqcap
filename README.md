@@ -5,210 +5,158 @@
 **按百分比给 CPU / GPU 封顶，进游戏自动交还系统**
 
 [![License](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/Version-V2.6%20Beta4-2f6bff.svg)](CHANGELOG.md)
-[![Platform](https://img.shields.io/badge/Platform-Android%20%C2%B7%20arm64--v8a-3ddc84.svg)](#安装)
-[![Root](https://img.shields.io/badge/Root-SukiSU%20%7C%20KernelSU%20%7C%20Magisk%20%7C%20APatch-orange.svg)](#安装)
+[![Version](https://img.shields.io/badge/Version-V2.6%20Beta4-2f6bff.svg)](https://github.com/hyhylance/Soc-Freqcap/releases)
+[![Platform](https://img.shields.io/badge/Platform-Android%20%C2%B7%20arm64--v8a-3ddc84.svg)](#安装与使用)
+[![Root](https://img.shields.io/badge/Root-SukiSU%20%7C%20KernelSU%20%7C%20Magisk%20%7C%20APatch-orange.svg)](#安装与使用)
 
-适用于 SukiSU Ultra / KernelSU / Magisk / APatch 的调频模块，附带深度睡眠与独立 Android 控制端。
+适用于 SukiSU Ultra / KernelSU / Magisk / APatch 的系统调频模块，集成深度睡眠与独立 Android 控制端。
 
-版本：V2.6 Beta4（26004 · 实机深调 + 仓库精简版）
+版本：V2.6 Beta4
 
-原作：梦笙Mess1on & Ktwo ｜ Fork 维护：hyhylance　·　[本分支优化](#v26-beta4-优化内容)　·　[安装](#安装)　·　[文档](#文档)　·　[许可](#许可)
+原作：梦笙Mess1on & Ktwo ｜ Fork 维护：hyhylance　·　[下载发布](https://github.com/hyhylance/Soc-Freqcap/releases)　·　[安装与使用](#安装与使用)　·　[文档导航](#文档导航)　·　[许可](#许可)
 
 </div>
 
-> 本仓库基于上游 `Mess1on/Soc-Freqcap`（已同步至 commit `202ef96`）进行深度调优与问题修复，清理了历史预编译 `.apk`/旧 `.zip` 冗余文件，并通过 GitHub Actions 自动测试、交叉编译与一键打包发布。在 SukiSU / KernelSU / Magisk 中**直接刷入 Release 中的 `Soc-Freqcap_V2.6_Beta4.zip` 压缩包即可**（压缩包内已自动打入核心守护 `socfreqd`、`ktufps` 与配套控制端 `soc_freqcap.apk`；Release 页面另附同版本 `.apk` 供单独覆盖备用）。
+> 本仓库基于上游 [Mess1on/Soc-Freqcap](https://github.com/Mess1on/Soc-Freqcap)（已同步至 commit `202ef96`）维护，包含实机调优与 GitHub Actions 自动编译发布流程。各版本具体更新日志与刷入包请直接查看 [GitHub Releases](https://github.com/hyhylance/Soc-Freqcap/releases)（变更归档源文件见 [CHANGELOG.md](CHANGELOG.md)）。
 
 ---
 
-## V2.6 Beta4 优化内容
+## 工作原理与核心能力
 
-在完整保留上游 `202ef96` 游戏全量交还、硬件频点表校准与无 `chmod 0666` 节点账本的基础上，结合 SM8850 实机日志重点完成以下调优（详细条目见 [CHANGELOG.md](CHANGELOG.md)）：
-
-- **智能调度增强与实机防抖**：
-  - `KERNEL_TUNE`（`WALT hispeed_load`、升/降频限速与 `cpuset`）在 `STRATEGY=smart` 智能模式下同步生效，页面同步展示实时生效节点数 `kt_active`。
-  - 新增内核夹持底线学习 `kfloor`（`30s → 120s → 300s → 600s` 阶梯退避），消除 SM8850 `policy6` 等簇在 `1497600 kHz` 内核底线处的反复无效硬写与刷屏。
-  - 修复 `cpu_floor_allows()` 边界（允许 `scaling_min_freq == want` 收紧上限），并为智能模式超大核状态引入连续 `2` 拍降档确认防抖。
-  - 限制未知 CLI 子命令误启动守护、开机探测日志去重、充电遥测区分正负功率并补充页面 W 数展示。
-- **既有社区优化延续**：
-
-- **智能调度与高频 SoC（SM8850 等）适配**：
-  - 限制 `fsm_scale_khz()` 在非满血状态（`w < 1.0`）相对 `2.03GHz` 参考核的向上放大倍率至 `1.35x`，避免 `3.6GHz+` 超大核/大核轻中载档位被过度拉高。
-  - 新增 `smart_gpu_busy_pct()`，结合 KGSL 实时频点与当前允许帽归一化 GPU 占用率，避免低频滑屏时触发虚高负载误升重载档。
-  - 修复智能学习会话向 `lrn_sess_tick()` 传递实时放电电流 `batt_current_ma_now()`；熄屏微调 `adapt_screen_off_tick()` 改为读取真实电量与充电状态；熄屏深度空闲检测同步使用自适应电流单位（mA / µA）。
-- **内核调优与 `cpuset` 防抖**：
-  - 确保省电档始终比均衡档压制更保守：省电预设 `hispeed_load=95%`（更高跳频门槛，`1000/1250/1500 µs` 升频间隔）、均衡预设 `hispeed_load=90%`（`500 µs`），与动态封顶（`85%` vs `90%`）、`uclamp.max`（`60/40/20` vs `70/50/30`）及芯片省电预设方向保持一致，并统一 `ktune_plan.h`、`socfreqd.c` 与 UI 文案。
-  - 增加 `g_kt_cpuset_on` / `g_kt_cpuset_dyn` 状态追踪，消除切应用/重载配置时对 `/dev/cpuset` 的反复恢复与重写，并防止误清 `adapt.conf` 静态掩码；全交还时同步释放 `kt_extra`。
-- **静态 Bionic 对齐修复**：
-  - 在 `socfreqd` 与 `ktufps` 的 `.tdata` 注入 64 字节对齐锚点，并在 `fix_tls_align.js`、`check_loadable.ps1`、`package_release.py` 增加 `p_vaddr % align == 0`（`skew == 0`）校验，彻底修复 NDK r27 静态产物在 Android 15~17 Bionic loader 下报 `alignment is 64 (skew 24)`（退出码 134）无法启动的问题。
-- **节点记账、后端与前台识别**：
-  - 移除 `sys_tune_tick()` 对 `wlan_pm` 的无账本裸写，避免与 `wifi_ps_apply()` 冲突；无 GPU Boost 硬件节点交权时准确标记为 `unsupported`。
-  - 删除 `cap_with_cat()` 冗余早退以保留 AI 下限保护；`caps_patrol_v20()` 补充 `CAP_BACKEND` 次级后端同步与外部限频日志区分。
-  - 前台排除清单补充 OPPO/一加小艺/ColorOS 键盘、微信输入法、百度、搜狗、SwiftKey、三星输入法等；`publish_status()` 刷新实时 GPU 读回并对 4 秒内无变化状态去重落盘；修正 `limiter_tick()` 1 秒采样节拍。
-- **深度睡眠与看门狗耗电优化**：
-  - `scripts/deep_sleep.sh` 的 `ds_alarm_soon()` 剥离 `Intent` 的 `act=`/`action ` 字段并收紧正则，避免 ColorOS `NORMAL_SCHEDULE_TASK` 等系统调度误拦深睡；闹钟等待期轮询由 `10s` 退避至 `60s`。
-  - `service.sh` 的 `stale()` 在 `90s` 默认宽限期内跳过拉起 `awk`，看门狗主循环前统一导出设备时区 `TZ`。
-- **分类词库与 CI 自动化发布**：
-  - `app_categories.conf` 新增 `com.bilibili.app.in`、`org.telegram.group`、`com.hupu.games`、`com.baidu.tieba`。
-  - 新增 [.github/workflows/release.yml](.github/workflows/release.yml) 与 [tools/package_release.py](tools/package_release.py)，自动运行主机测试、ARM64 16KB 页对齐静态编译及 Release ZIP/APK 构建。
-
-## 它做什么
-
-- **平时限频**：按百分比封顶 CPU 各簇与 GPU，封顶值向下吸附到真实频点，绝不超过设定比例。
-- **游戏放开**：识别到游戏、满血应用或请求开机满血时撤掉模块自己的上限，把节点交还系统调度。
-- **什么 SoC 都能用**：按 `policy*` 频率表自动分档，不写死核心编号；内置主流骁龙 / 天玑平台的省电、均衡落档参数。
-- **两种策略**：固定百分比封顶，或按六态负载自动给目标的智能调度。
-
-## 核心特性
-
-| 特性 | 说明 |
+| 能力 | 实际实现 |
 |---|---|
-| 按簇自动分档 | 读每个 `policy*` 的频率表自动分档，不写死 CPU 编号；封顶值向下吸附到频点，绝不超过设定百分比 |
-| 芯片预设 | 全新安装按对应 SoC 套用省电预设；可选省电 / 均衡；升级保留用户设置 |
-| 禁止 GPU Boost | 默认关闭；只取消支持的 GPU 抬频请求，不改变频率上限、下限或调速器 |
-| 超大核离线 | 常态关掉最高频簇；游戏、满血应用、开机满血窗口先拉回在线（最多 2.5 秒）再交还，熄屏保持离线；开机完成前不执行，退出 / 停用按账本还原 |
-| 应用分类 | 视频 / 社交 / 阅读自动归类，可手动调整；每类可按 BIG / MID2 / MID / LITTLE 分别设 CPU 上限，GPU 0 = 跟随当前封顶。分类只收紧，不会抬高当前上限 |
-| 智能调度 | 按六态负载、热样本和学习结果实时调整上限；可查看实际状态与采样 |
-| 游戏与分应用放开 | `games.txt` 识别游戏，归还模块持有的上限与调优参数，保留厂商限制；`app_modes.conf` 支持 `full` / `keep` / 单独数值 |
-| 日用内核调优 | 可选关闭、均衡、省电和自定义；只写当前系统支持的参数 |
-| 辅助调速器 | 亮屏日用固定封顶可选整簇平均、最忙单核或 perf 事件。默认关闭，低载稳定后才浅收一个频点 |
-| GPU 多后端 | 高通 KGSL、MTK Mali devfreq、天玑 `gpufreqv2 limit_table`，以及老 MTK 的 `gpufreq_opp_dump` + GED `custom_upbound_gpu_freq` |
-| 深度睡眠 | 使用 Beta5 深睡实现，保留 Doze、白名单、唤醒统计与恢复路径 |
-| 参数导入 / 导出 | 一键导出 `socfreq.conf`，粘贴导入；逐项校验、原子替换，失败不留半份配置 |
+| **按簇自动分档** | 扫描 `/sys/devices/system/cpu/cpufreq/policy*` 与真实可用频点表自动分档（不写死核心编号），封顶值向下吸附到合法频点；支持高通 `msm_performance` / 联发科 `PPM` 第二道锁（`CAP_BACKEND=auto\|sysfs\|ppm\|msm`）及内核夹持底线（`kfloor`）/ 平台帽（`vcap`）阶梯退避 |
+| **双调度策略** | **固定封顶（`cap`）**：按簇与 GPU 百分比封顶，叠加温度 / PSI / 电量实时偏移，并可开启辅助调速器（`LIMITER`）浅收；**智能调度（`smart`）**：六态状态机（`DEEP_IDLE` / `LIGHT_IDLE` / `MODERATE` / `HEAVY` / `SUSTAINED` / `GAMING`）以设定百分比为天花板动态调节，带超大核降档防抖与分应用学习 |
+| **游戏与满血交还** | 识别 [games.txt](games.txt)（内置 406 个包名）、`app_modes.conf`（`full` / `keep` / 专属档位）与开机满血窗口时，通过逐核/逐节点归属账本仅撤回模块自持上限与调优参数，保留厂商温控与系统限制；支持无障碍服务辅助前后台窗口识别 |
+| **内核与调度调优** | `KERNEL_TUNE`（关闭 / 均衡 / 省电 / 自定义）在 `cap` 与 `smart` 模式下均可生效，调节 WALT `hispeed_load`、升/降频限速与 `cpuset`；另提供 `GPU_BOOST_OFF`、`BIG_OFFLINE`、`BIG_MIN` 与带账本的系统参数/Wi-Fi 省电调优（`sys_tune` / `WIFI_PS`） |
+| **多平台适配预设** | [adapt/](adapt) 内置 16 份芯片配置（骁龙 `sm8350`~`sm8975`、天玑 `mt6983`~`mt6995`），首次安装匹配后自动应用对应省电预设；后续升级保留 `/data/adb/soc_freqcap` 现有配置 |
+| **GPU 多后端** | 兼容高通 KGSL、MTK Mali `devfreq`、天玑 `gpufreqv2 limit_table` 及旧版 MTK `gpufreq_opp_dump` + GED |
+| **深度睡眠** | [scripts/deep_sleep.sh](scripts/deep_sleep.sh) 接管熄屏 Doze 流程，支持充电跳过、媒体播放保护、白名单豁免、闹钟前 30 分钟避让及退出/崩溃按快照恢复 |
+| **独立控制端与 AI** | [app/](app) 为 Kotlin + Compose 控制端（包装 [webroot/](webroot) 界面并直接调用模块 `api.sh`），支持可视化配置、导入/导出、应用分类与基于 [server/](server/README.md) 契约的 AI 参数建议 |
 
-## 模块与 App
+---
 
-模块 ZIP 负责全部判频与限频逻辑；Android App 只是它的**控制端**，不内置第二份守护。
+## 模块与 App 分工
 
-| | 模块版 | App |
+模块 ZIP 包含核心守护与后端脚本；Android App 为控制台前端，不内含第二套调频守护。
+
+| 组件 | 模块（ZIP） | 配套 App（APK） |
 |---|---|---|
-| 限频、游戏识别、深睡 | `socfreqd` + `scripts/` | 调用已安装模块的同一份后端 |
-| 界面 | 无管理器 WebUI | 独立 App 控制台 |
-| 安装 / 卸载 | 模块管理器 | 由管理器负责，App 不代劳 |
-| 数据 | `/data/adb/soc_freqcap` | 调用模块 API 读取、修改同一份配置 |
+| 核心运行 | `socfreqd`（静态 ARM64）+ `ktufps` + `scripts/` | 通过 Root 调用已安装模块的 `api.sh` |
+| 数据目录 | 读写 `/data/adb/soc_freqcap` | 与模块共享同一份配置、名单和日志 |
+| 安装与升级 | 由 Root 管理器安装；刷包时自动安装/更新内置 `soc_freqcap.apk` | 仅更新前端页面与无障碍识别，不会单独升级底层守护 |
 
-- **刷模块时自动安装配套 App**，不再等待音量键。包管理器未就绪会在开机后重试；没装模块时 App 只展示演示界面。
-- 装全新的 APK **不会**更新模块核心；核心只随模块 ZIP 发布。
-- 模块与 APK 建议使用同一版本，避免新页面调用旧后端不存在的接口。
-- App 可选用 Android 无障碍入口，将前台包名提交给守护。
+> 建议模块与控制端保持同一 Release 版本；安装模块时若包管理器尚未就绪，控制端 APK 会在开机后由 `service.sh` 补装。
 
-## 安装
+---
 
-需要 root（KernelSU / Magisk / APatch）。禁止 GPU Boost 和 perf 采样是否可用，以内核实际提供的节点或计数器为准。
+## 安装与使用
 
-| 管理器 | 安装 |
-|---|---|
-| KernelSU / SukiSU Ultra | 模块页「从本地安装」选 zip；SukiSU ≥ v4.2.1-r2 可热安装。KernelSU 稳定版 3.3.1 尚未包含热安装，需重启或等后续正式版 |
-| Magisk | 模块页「从本地安装」选 zip，重启生效 |
-| APatch | 模块页安装到 `/data/adb/ap/modules`，重启生效 |
+### 1. 安装 / 升级
 
-升级保留 `/data/adb/soc_freqcap` 内的用户封顶与调优选择；从 Beta8 / Beta8 Fix 升级请重启一次，清除旧版未保存原值的调优节点状态。
+1. 前往 [GitHub Releases](https://github.com/hyhylance/Soc-Freqcap/releases) 下载最新版本的模块压缩包 **`Soc-Freqcap_<版本>.zip`**（包内已包含最新 `socfreqd`、`ktufps` 与配套 `soc_freqcap.apk`；Release 页面另附同版本 `.apk` 供单独覆盖备用）。
+2. 在以下管理器中选择「从本地安装」刷入 `.zip`：
+   - **SukiSU Ultra / KernelSU**：支持热安装的版本（如 SukiSU >= v4.2.1-r2）刷入即可生效；不支持热安装的版本需重启一次。
+   - **Magisk / APatch**：从本地刷入 `.zip` 后重启手机生效（APatch 安装目录为 `/data/adb/ap/modules/soc_freqcap`）。
+3. 卸载模块会停止守护、按账本还原修改过的系统节点，并清理 `/data/adb/soc_freqcap`。
 
-> **装不上、提示 `Installation Blocked / A metamodule with custom installer is active`？**
-> 这不是本模块的问题：你装过声明 `metamodule=1` 的模块（常见是 Hybrid Mount）又把它停用了，
-> 管理器会拒绝安装任何新模块。重新启用或卸载它、重启后再装即可。
-> 详细步骤见 [docs/troubleshooting.md](docs/troubleshooting.md)（「装不上：Installation Blocked」一节），
-> 模块内也带了修复脚本 `tools/fix_metamodule.sh`。
+> **若管理器提示 `Installation Blocked / A metamodule with custom installer is active`**：通常是之前安装并停用了声明 `metamodule=1` 的模块（如 Hybrid Mount），导致管理器拦截所有新模块。重新启用或彻底卸载该元模块并重启即可，也可查看 [docs/troubleshooting.md](docs/troubleshooting.md) 与 [tools/fix_metamodule.sh](tools/fix_metamodule.sh)。
 
-## 更新
-
-**V2.6 Beta4（26004）为实机深调 + 仓库精简版。** 本版同样不写入在线 `updateJson`，不在管理器内自动覆盖更新。[update.json](update.json) 仅记录版本元信息。要更新或安装时，只需从本仓库 [Releases](https://github.com/hyhylance/Soc-Freqcap/releases) 下载最新 `Soc-Freqcap_V2.6_Beta4.zip`，直接在 **SukiSU Ultra / KernelSU / Magisk / APatch** 中「从本地安装」刷入该 `.zip` 即可（包内已包含配套控制端 APK，升级时自动保留 `/data/adb/soc_freqcap` 已有配置；Release 页面亦保留同版本 `.apk` 供单独覆盖）。
-
-发版流程见 [docs/cli.md](docs/cli.md) 的「版本检查」一节。
-
-## 快速开始
+### 2. 常用命令行
 
 ```sh
-D=/data/adb/modules/soc_freqcap       # APatch: /data/adb/ap/modules/soc_freqcap
-$D/socfreqd status                    # 守护在不在、当前档位
-$D/socfreqd probe                     # 会封到多少（只读，不改任何东西）
-$D/socfreqd cores                     # 各簇当前频点与封顶
+D=/data/adb/modules/soc_freqcap       # APatch 为 /data/adb/ap/modules/soc_freqcap
+$D/socfreqd status                    # 查看运行状态与全部实时遥测键值
+$D/socfreqd probe                     # 只读探测各簇基准、计算封顶、后端与 GPU 节点
+$D/socfreqd cores                     # 查看核心在线状态与当前频点分布
+$D/socfreqd ktune_info                # 查看内核调优支持节点与预设目标
+$D/socfreqd version                   # 查看守护版本号
 ```
 
-- **App**：打开独立控制台，查看「常态限频中」「游戏中 · 已解锁」等状态。
-- **日志**：`/data/adb/soc_freqcap/socfreqd.log`；深睡日志在同目录 `dsleep.log`。
-- **暂停**：App 内暂停会让守护停止并还原节点；打开 App 不会自动解除暂停、安全模式或停用状态。
+模块亦支持通过管理器点击「执行」打开 [action.sh](action.sh) 音量键菜单。
 
-## 配置
+---
 
-配置在 `/data/adb/soc_freqcap/socfreq.conf`，每项带注释。常用项：
+## 配置与目录结构
 
-| 键 | 默认 | 说明 |
+配置文件位于 `/data/adb/soc_freqcap/socfreq.conf`（以下为 [socfreq.conf](socfreq.conf) 基础默认值，新装机匹配 [adapt/](adapt) 时会写入对应芯片的 `preset_sav_*`）：
+
+| 配置键 | 默认值 | 说明 |
 |---|---|---|
-| `CPU_PCT_BIG` / `CPU_PCT_MID2` / `CPU_PCT_MID` / `CPU_PCT_LITTLE` | 65 / 64 / 66 / 65 | 四簇封顶百分比；没有的簇忽略 |
-| `CPU_MIN_PCT_*` | 0 | 进阶最低频百分比，0 = 跟随系统 |
-| `CPU_FLOOR_M` | 0 | M 簇封顶下限（Hz，0 = 不设）；智能 / 温控 / 电量偏移都不会压到该值以下 |
-| `GPU_PCT` | 45 | GPU 封顶百分比 |
-| `STRATEGY` | cap | `cap` 固定百分比封顶；`smart` 六态智能调度，百分比只当天花板 |
-| `APP_SWITCH_TIER` | 0 | 智能模式切前台首拍预热档：0 = 关、1 = 轻载、2 = 中载、3 = 重载 |
-| `SCREEN_POLICY` | cap | 熄屏保持封顶；`uncap` 熄屏交还系统；高级用户可手工写 `keep` |
-| `CAP_BACKEND` | auto | CPU 封顶第二道锁：自动叠加 MTK PPM；`sysfs` 退回只写 sysfs。隐藏项，无页面开关 |
-| `INTERVAL` | 5 | 巡检间隔（秒） |
-
-数值会被夹回合法区间，调速器名只认白名单。完整键表、分应用档位、实时偏移（PSI / 温控 / 电量阶梯）见 [配置文档](docs/configuration.md)。
-
-## 智能调度
-
-首页「调度策略」可在「限频 / 智能」间切换，对应 `STRATEGY=cap|smart`。
-
-| 负载状态 | 目标（通用比例） |
-|---|---|
-| 空闲 | 天花板 ×45% |
-| 轻载 | 天花板 ×65% |
-| 中载 | 天花板 ×85% |
-| 重载 | 天花板 ×100% |
-
-每个簇按自己的 `CPU_PCT_*` 算，重载就是天花板；部分机型对超大核与主簇另有细分比例。
-切换带驻留与回差，参数可在页面调整。
-智能模式由 FSM 独占：PSI 借额度和实时温控都不生效；电量阶梯仍保留。
-插电时充电地板仍会把目标抬高，省电对比请拔电。游戏、满血、熄屏交还三条路径两种策略完全一样。
-
-## 模块目录
+| `CPU_PCT_BIG` / `MID2` / `MID` / `LITTLE` | `45 / 64 / 66 / 51` | 四簇上限百分比（按本机实际簇数生效） |
+| `CPU_MIN_PCT_*` | `0` | 进阶最低频百分比，`0` = 不干预 |
+| `CPU_FLOOR_M` | `0` | M 簇绝对最低封顶保护（Hz，`0` = 关闭） |
+| `GPU_PCT` | `36` | GPU 封顶百分比 |
+| `STRATEGY` | `cap` | `cap` 固定百分比封顶；`smart` 六态智能调度 |
+| `KERNEL_TUNE` | `2` | `0` 关闭 / `1` 均衡 / `2` 省电 / `3` 自定义 |
+| `SCREEN_POLICY` | `cap` | `cap` 熄屏保持封顶轻巡检 / `uncap` 熄屏交还 / `keep` 全保持 |
+| `CAP_BACKEND` | `auto` | 第二道封顶后端：`auto \| sysfs \| ppm \| msm` |
+| `INTERVAL` | `5` | 常规巡检间隔（秒；`smart` 模式按 `FSM_TICK_S=2` 秒调度） |
 
 ```text
 /data/adb/modules/soc_freqcap/     # 模块本体（升级会重建）
-├── socfreqd                       # 守护（静态 aarch64）
-├── api.sh                         # App 调用的模块后端
-├── scripts/deep_sleep.sh          # 深睡脚本
-├── adapt/                         # 芯片适配表
+├── socfreqd / ktufps              # 守护进程与帧率/跟踪探针（静态 aarch64）
+├── api.sh / action.sh             # 控制端后端接口与音量键管理脚本
+├── service.sh / post-fs-data.sh   # 开机自启与看门狗
+├── customize.sh / uninstall.sh    # 安装预设合并与卸载按账本还原
+├── scripts/                       # deep_sleep.sh、hotinstall.sh、install_app.sh 等
+├── adapt/                         # 16 份 SoC 适配与预设表
 └── module.prop
 
-/data/adb/soc_freqcap/             # 可变数据（升级保留）
-├── socfreq.conf                   # 运行配置
+/data/adb/soc_freqcap/             # 持久化数据（升级保留，卸载清理）
+├── socfreq.conf / adapt.conf      # 主配置与机型调优参数
 ├── games.txt / app_modes.conf / app_categories.conf
-├── dsleep.conf                    # 深睡与白名单
-├── run/                           # 状态、账本、pid
-└── socfreqd.log / dsleep.log
+├── dsleep.conf                    # 深度睡眠设置与白名单
+├── run/                           # 账本（*.saved）、状态缓存与 pid
+└── socfreqd.log / dsleep.log      # 运行日志（超限自动裁剪）
 ```
 
-卸载会先停止守护、按账本还原被改过的节点，再删除模块目录和整个 `/data/adb/soc_freqcap`
-（配置、名单、日志一并删除）。需要保留配置请先导出或自行备份。
+---
 
-## 文档
+## 仓库结构与自动构建
 
-| 文档 | 内容 |
+```text
+├── src/                # socfreqd 核心守护源码、头文件及 C/JS/Python/Shell 单元测试
+├── native/ktufps/      # ARM64 ktufps 帧率探针源码与主机测试
+├── app/                # Android 控制端工程（Kotlin + Compose + GameWatchService）
+├── webroot/            # 控制台前端页面、AI 上下文与提示词逻辑
+├── scripts/            # 深睡脚本、热安装脚本与模块运行时辅助脚本
+├── adapt/              # 各芯片频率与 cpuset 适配配置
+├── server/             # AI 推荐后端参考实现与 API 契约测试
+├── tools/              # 本地交叉编译（PS1/SH）、ELF 校验与 ZIP 打包工具
+├── docs/               # 完整设计与使用文档
+└── .github/workflows/  # GitHub Actions 自动化测试、编译与 Release 发布流程
+```
+
+推送代码至 `main` 或推送 `v*` 标签后，GitHub Actions（[.github/workflows/release.yml](.github/workflows/release.yml)）会自动执行主机全量测试、NDK ARM64 静态编译（含 16KB 页对齐与 Android Bionic `PT_TLS skew == 0` 校验）、Gradle Release APK 构建及 WebUI 资产一致性验证，并将成品模块 `.zip` 与备用 `.apk` 发布到 [GitHub Releases](https://github.com/hyhylance/Soc-Freqcap/releases)。
+
+---
+
+## 文档导航
+
+| 文档 | 说明 |
 |---|---|
-| [设计与行为](docs/design.md) | 按簇分档、封顶吸附、与系统调度相处 |
-| [视觉语言](docs/design-language.md) | G2 连续圆角、材质分层、控件与验收 |
-| [安装、升级与卸载](docs/install.md) | 兼容性、KernelSU 热安装、卸载 |
-| [配置](docs/configuration.md) | 全部配置键、分应用档位、实时偏移、SoC 频率表 |
-| [日用内核调优](docs/kernel-tune.md) | 均衡、省电和调优边界 |
-| [深度睡眠](docs/deep-sleep.md) | Doze 时序、豁免、唤醒榜、待机耗电排查 |
-| [芯片适配包](docs/adaptation.md) | 自动探测扑空时怎么导出、修改、验证 |
-| [界面](docs/webui.md) | 页面资源、主题、发行商词典与图标 |
-| [命令行与音量键](docs/cli.md) | `socfreqd` 子命令、`action.sh` 按键菜单、版本检查与发版流程 |
-| [排查与恢复](docs/troubleshooting.md) | 卸载残留、管理器输出、已知边界 |
-| [开发与自检](docs/development.md) | 文件清单、测试命令、从源码编译 |
+| [设计与行为](docs/design.md) | 按簇分档、封顶吸附与系统调度共存设计 |
+| [视觉语言](docs/design-language.md) | 控制台视觉规范与交互验收 |
+| [UI 与核心对齐](docs/UI-CORE-ALIGNMENT.md) | 前端展示、控制端与守护端状态口径对齐 |
+| [安装、升级与卸载](docs/install.md) | 管理器兼容性、热安装及卸载说明 |
+| [配置参考](docs/configuration.md) | 全部配置项、分应用档位、实时偏移与 SoC 预设 |
+| [日用内核调优](docs/kernel-tune.md) | WALT 调速器参数、预设档位与安全边界 |
+| [深度睡眠](docs/deep-sleep.md) | Doze 时序、豁免逻辑、唤醒统计与排查 |
+| [芯片适配包](docs/adaptation.md) | 导出拓扑、编写与验证自定义 `adapt/*.conf` |
+| [界面与资源](docs/webui.md) | 前端页面资源、应用词典与图标机制 |
+| [命令行与音量键](docs/cli.md) | `socfreqd` 子命令与 `action.sh` 菜单 |
+| [AI 上下文说明](docs/ai-device-context.md) | 发送给 AI 调优接口的设备/负载上下文结构 |
+| [AI 预设提示词](docs/ai-prompt-presets.md) | AI 偏好模板与提示词约束 |
+| [KTU 云端预览](docs/ktu-cloud-preview.md) | KTU 预览版控制端与云端交互说明 |
+| [排查与恢复](docs/troubleshooting.md) | 常见异常、日志诊断与手动恢复 |
+| [开发与自检](docs/development.md) | 构建环境、测试套件与目录约定 |
 
-## 反馈
+---
 
-- 本分支问题反馈：[GitHub Issues](https://github.com/hyhylance/Soc-Freqcap/issues)
+## 反馈与许可
+
+- 本分支反馈：[GitHub Issues](https://github.com/hyhylance/Soc-Freqcap/issues)（提交问题建议附上机型、Root 管理器版本、`socfreqd status` 与 `socfreqd.log` 末尾记录，注意隐去个人包名/隐私信息）。
 - 上游原项目：[Mess1on/Soc-Freqcap](https://github.com/Mess1on/Soc-Freqcap)
-- 提交问题请附：机型 / 系统 / 管理器版本、`socfreqd status` 输出、`socfreqd.log` 末尾若干行，以及复现步骤。
-- 涉及具体的应用名单或账号信息，请先自行删减。
 
-## 许可
-
-本项目以 **GNU General Public License v3.0（GPL-3.0）** 发布。完整条款见 [LICENSE](LICENSE)，版权与许可声明见 [NOTICE.md](NOTICE.md)。
-
-再分发时请保留版权与许可证声明、提供完整对应源码，并让修改版继续以 GPL-3.0 授权。本软件不提供任何担保。
+本项目基于 **GNU General Public License v3.0（GPL-3.0）** 开源，完整条款见 [LICENSE](LICENSE)，版权与声明见 [NOTICE.md](NOTICE.md)。

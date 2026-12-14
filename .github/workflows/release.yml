@@ -155,7 +155,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: SocFreqcap-${{ steps.meta.outputs.ver_file }}
-          retention-days: 7
           path: |
             /tmp/soc-dist/Soc-Freqcap_${{ steps.meta.outputs.ver_file }}.zip
             /tmp/soc-dist/Soc-Freqcap_${{ steps.meta.outputs.ver_file }}.apk
@@ -174,9 +173,6 @@ jobs:
             git push -f origin "$TAG"
           fi
           awk 'BEGIN{p=0} /^## /{if(p)exit; p=1} p{print}' CHANGELOG.md > /tmp/release_notes.md
-          gh release list --limit 50 --json tagName --jq '.[].tagName' | while read -r old; do
-            [ -n "$old" ] && [ "$old" != "$TAG" ] && gh release delete "$old" -y >/dev/null 2>&1 || true
-          done
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release edit "$TAG" --notes-file /tmp/release_notes.md >/dev/null 2>&1 || true
             gh release upload "$TAG" \
