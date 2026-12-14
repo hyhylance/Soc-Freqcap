@@ -4,7 +4,7 @@
   - **游戏全量交还与状态复位**：`GameWatchService` 仅将主屏/大面积可见窗口计入前景（避免小窗/画中画/通话浮层误判或退游戏失效），退出游戏后按确认交还完整复位状态；`handoff_raise_caps()` 与 `msm_owned.h` 实现逐核归属跟踪，只撤回模块自持上限；`unlock_game()` 先冻结日用写入再交还，等待内核确认后报告完成。
   - **硬件频率上限与系统节点权限对齐**：新增 `hw_max_table_scan()` 按 `scaling_available_frequencies` 频点表修正开机阶段被临时压低的 `cpuinfo_max_freq`；新增 `sched_string_journal.h` 跟踪 `cpuset` / `uclamp` / `governor` / `sys_tune` 归属（`compare-before-restore`）；停止对 sysfs 节点 `chmod 0666` 并通过 `perms_restore()` 收回遗留权限；移除 `boot_trim_tick()` 并由 `SYS_TUNE_JOURNAL` 管理日用内存/网络调优及游戏/熄屏自动还原；AI 云端默认地址更新为 `https://120.55.64.192/socfreq/v1`，服务端密码下限放宽至 8 位。
 - **保留与合并本分支社区优化**：
-  - 保留 `PT_TLS` 64 字节对齐锚点（`sf_tls_align_guard` / `ktufps_tls_align_guard`）与 `-fno-emulated-tls` / `skew == 0` 构建期校验，确保 Android 15~17 Bionic loader 可正常加载。
+  - 保留 `PT_TLS` 64 字节对齐锚点（`sf_tls_align_guard` / `ktufps_tls_align_guard`）与 `-fno-emulated-tls` / `skew == 0` 构建期校验，确保 Android 15~17 Bionic loader 可正常加载；补充 `src/sched_string_journal.h` 缺失的 `<limits.h>` 头文件修复 glibc 主机编译。
   - 保留 `ktune_plan.h` 省电预设比均衡更保守（`hispeed_load 95%` vs `90%`），由 `ktune_apply()` 统一走无 `chmod 0666` 的账本写入；保留 `g_kt_cpuset_dyn` 追踪以防全交还时误清 `adapt.conf` 静态掩码。
   - 保留 SM8850 高频尺度限制、`smart_gpu_busy_pct()`、实时电流/充放电采样、`ds_alarm_soon()` / `stale()` 深睡与看门狗功耗优化、`publish_status()` GPU 实时读回与去重落盘、扩展国内输入法前台排除与分类词库。
 

@@ -1,6 +1,7 @@
 /* String scheduler nodes (cpuset masks, uclamp and governor names).
  * Persist the pre-module value and the last requested value before touching
  * a node. Keep the legacy 3 columns readable for startup/uninstall migration. */
+#include <limits.h>
 struct sched_str_row { char path[512], before[64], want[64]; unsigned mode; };
 #define SCHED_STR_MAX 64
 
