@@ -47,7 +47,7 @@ int sf_test_pool_str(const uint8_t *p, size_t n, uint32_t idx,
 #define SF_DATADIR "/data/adb/soc_freqcap"
 #endif
 #ifndef SF_VERSION
-#define SF_VERSION "2.6 Beta3"
+#define SF_VERSION "2.6 Beta4"
 #endif
 
 /* Bionic 静态链接要求 .tdata 与 PT_TLS 起始虚拟地址按 64 字节对齐（skew == 0），
@@ -1042,6 +1042,11 @@ struct policy {
   long vcap;
   long vcap_at;
   int  vcap_fails;
+  /* 内核夹持底线（学到）：目标低于内核硬底线时（got > want）按阶梯退避重探，
+     避免每次微调目标都触发无效 sysfs 写入与刷屏日志。 */
+  long kfloor;
+  long kfloor_at;
+  int  kfloor_fails;
   /* 精简日志：上一次打过的「档位/意图/封顶」，一样就不重复打 */
   long log_cap;
   int  log_eff;
@@ -1208,8 +1213,16 @@ static void policy_vendor_max_init(struct policy *p) {
   /* 从来没有可信样本（全新安装、或账本丢了）：按硬件上限起步，
      之后由 vendor_max_observe 逐步收敛到真实上限。 */
   if (p->hw_max > 0 && p->vendor_max * 4 < p->hw_max * 3) {
-    log("%s 厂商上限样本不可信（%ld，硬件 %ld），先按硬件上限，随后按高水位收敛",
-        p->name, p->vendor_max, p->hw_max);
+    static char warned[MAX_POLICY][32];
+    static int nwarned;
+    int seen = 0;
+    for (int i = 0; i < nwarned; i++)
+      if (!strcmp(warned[i], p->name)) { seen = 1; break; }
+    if (!seen) {
+      if (nwarned < MAX_POLICY) snprintf(warned[nwarned++], 32, "%s", p->name);
+      log("%s 厂商上限样本不可信（%ld，硬件 %ld），先按硬件上限，随后按高水位收敛",
+          p->name, p->vendor_max, p->hw_max);
+    }
     p->vendor_max = p->hw_max;
   }
 }
@@ -2577,8 +2590,9 @@ static int g_cpu_overall = -1;
 /* 超大核（最高阶梯、tierkey==0）那一簇的平均占用；-1 = 无效，不向下钳。 */
 static int g_prime_busy = -1;
 static int g_core_peak;   /* 本拍单核占用峰值（%），用于快速退出静置 */
-/* 超大核自己的有效档：跟 smart_target 用同一套迟滞，避免占用在 8/30/60 */
+/* 超大核自己的有效档：跟 smart_target 用同一套迟滞，降档再经 2 拍确认防抖。 */
 static int g_prime_state = -1;
+static int g_prime_pend = -1, g_prime_pend_n;
 /* 1 = 本圈 smart_tick 走切前台预热（亮屏 / cap→smart，不靠 fg_changed）。 */
 static int g_smart_warmup;
 /* 1 = 本拍前台命中游戏名单（smart_tick 每拍刷新，FSM 用它直判 GAMING）。 */
@@ -2646,6 +2660,8 @@ static void cpu_busy_invalidate(void) {
   g_core_peak = 0;
   g_prime_busy = -1;
   g_prime_state = -1;
+  g_prime_pend = -1;
+  g_prime_pend_n = 0;
 }
 
 /* 有效档：仅 m!=1 且 tierkey==0（超大核）时按本簇占用向下钳。 */
@@ -2667,6 +2683,8 @@ static void smart_reset_idle(void) {
   g_sm.fsm = SMART_DEEP_IDLE;
   g_sm.fsm_pending = SMART_DEEP_IDLE;
   g_sm.fsm_pend_n = 0;
+  g_prime_pend = -1;
+  g_prime_pend_n = 0;
   g_sm.fsm_enter_tick = 0;
   g_sm.session_tick = 0;
   g_sm.wait = 0;
@@ -2904,6 +2922,30 @@ static int smart_prime_state_step(int prev, int busy) {
   return smart_target(prev, busy);
 }
 
+/* 降档及从释放态重新向下钳制前至少连续确认 2 拍，消除同 FSM 下的 2s 抖动；
+   升档（含冲高释放）保持零延迟响应。 */
+static int smart_prime_confirm(int cur, int raw, int *pend, int *pend_n) {
+  if (raw < 0) {
+    if (pend) *pend = -1;
+    if (pend_n) *pend_n = 0;
+    return cur;
+  }
+  if (cur >= 0 && raw >= cur) {
+    if (pend) *pend = raw;
+    if (pend_n) *pend_n = 0;
+    return raw;
+  }
+  if (!pend || !pend_n) return raw;
+  if (raw != *pend) {
+    *pend = raw;
+    *pend_n = 1;
+    return cur;
+  }
+  if (++(*pend_n) < 2) return cur;
+  *pend_n = 0;
+  return raw;
+}
+
 /* 这一档、这个 tier 的目标百分比（已按用户设的天花板夹过）。 */
 static int smart_pct_of(int state, int ceil) {
   if (state < 0 || state >= SMART_STATE_COUNT) state = SMART_DEEP_IDLE;
@@ -2962,6 +3004,8 @@ static void smart_fsm_enter(int s, const char *why) {
   snprintf(g_sm.reason, sizeof g_sm.reason, "%s", why ? why : "");
   g_sm.fsm_pending = s;
   g_sm.fsm_pend_n = 0;
+  g_prime_pend = -1;
+  g_prime_pend_n = 0;
   g_sm.fsm_enter_tick = g_sm.tick;
   g_sm.wait = 0;
 }
@@ -3199,8 +3243,17 @@ static int smart_tick(int app_switch, int game_hint) {
 #endif
   int busy = cpu_busy_pct();
   int cpu = busy < 0 ? -1 : energy_demand(g_cpu_overall, g_cpu_weighted, g_core_peak, -1);
-  if (busy >= 0 && !preheat)
-    g_prime_state = g_core_peak >= 85 ? -1 : smart_prime_state_step(g_prime_state, g_prime_busy);
+  if (busy >= 0 && !preheat) {
+    if (g_core_peak >= 85) {
+      g_prime_state = -1;
+      g_prime_pend = -1;
+      g_prime_pend_n = 0;
+    } else {
+      int raw_prime = smart_prime_state_step(g_prime_state, g_prime_busy);
+      g_prime_state = smart_prime_confirm(g_prime_state, raw_prime,
+                                          &g_prime_pend, &g_prime_pend_n);
+    }
+  }
   int below = busy >= 0 && g_core_peak < 70 && g_sm.fsm >= SMART_MODERATE ? clusters_below_half() : 0;
   int junction = a.temp_m > 0 ? a.temp_m / 1000 : -1;
   g_fsm_skin = skin_temp_c();
@@ -8060,6 +8113,41 @@ static long vcap_backoff_sec(int fails) {
   return step[fails >= 4 ? 3 : fails - 1];
 }
 
+/* 内核夹持底线退避阶梯：30 → 120 → 300 → 600 秒，避免 SM8850 等平台底线反复硬写刷屏。 */
+static long kfloor_backoff_sec(int fails) {
+  static const long step[] = {30, 120, 300, 600};
+  if (fails <= 1) return step[0];
+  return step[fails >= 4 ? 3 : fails - 1];
+}
+
+static long kfloor_apply(const struct policy *p, long want, long now_s, int *held) {
+  if (held) *held = 0;
+  if (p->kfloor > 0 && want < p->kfloor && now_s < p->kfloor_at) {
+    if (held) *held = 1;
+    return p->kfloor;
+  }
+  return want;
+}
+
+static void kfloor_clear(struct policy *p) {
+  p->kfloor = 0;
+  p->kfloor_at = 0;
+  p->kfloor_fails = 0;
+}
+
+static int kfloor_learn(struct policy *p, long want, long got, long floor, long now_s) {
+  if (got <= want || !freq_sane(p, got) || (floor > 0 && floor >= got)) return 0;
+  int f = (got == p->kfloor) ? p->kfloor_fails + 1 : 1;
+  long w = kfloor_backoff_sec(f);
+  p->kfloor = got;
+  p->kfloor_fails = f;
+  p->kfloor_at = now_s + w;
+  if (f == 1 || cfg.log_verbose)
+    log("%s 内核夹持下限 %ld（目标 %ld 无法下压），%ld 秒后重探",
+        p->name, got, want, w);
+  return 1;
+}
+
 /* WALT 的频率类节点跟随封顶（默认关，页面「高级选项」里开）。
 
    walt 除了 hispeed_freq/hispeed_load，还有两个按满频调出来的频率节点：
@@ -8405,6 +8493,9 @@ static void caps_patrol_v20(int force, unsigned ai_groups) {
     char path[256];
     snprintf(path, sizeof path, "%s/scaling_max_freq", p->dir);
     long want = cap_with_cat(p, p->cap), now = mono_ms();
+    long now_s = mono_sec();
+    int kfloor_hold = 0;
+    want = kfloor_apply(p, want, now_s, &kfloor_hold);
     if (!force && now < p->cap_check_at && want == p->cap_last_target) continue;
     p->cap_last_target = want;
     p->cap_check_at = now + 5000;
@@ -8437,18 +8528,18 @@ static void caps_patrol_v20(int force, unsigned ai_groups) {
     }
     if (!freq_sane(p, want)) continue;
     if (want == p->unreach_cap && cur == p->unreach_got &&
-        mono_sec() - p->unreach_at < 15) continue;
-    /* 下限已达到目标上限时，内核可能拒写，
-       还会把 min 和 max 钉在一起。直接让位，不动节点。 */
+        now_s - p->unreach_at < 15) continue;
+    /* 平台把下限拉到比目标封顶更高时内核会拒写；下限等于目标时允许收紧上限。 */
+    long mn = 0;
     {
       char mpath[256];
       snprintf(mpath, sizeof mpath, "%s/scaling_min_freq", p->dir);
-      long mn = read_num(mpath);
-      if (mn <= 0 || mn >= want) {
+      mn = read_num(mpath);
+      if (mn <= 0 || mn > want) {
         static long flo_at[MAX_POLICY];
-        if (mono_sec() - flo_at[i] >= 300) {
-          flo_at[i] = mono_sec();
-          log("%s 下限 %ld ≥ 目标封顶 %ld，本次不写（CPU_FLOOR）",
+        if (now_s - flo_at[i] >= 300) {
+          flo_at[i] = now_s;
+          log("%s 下限 %ld > 目标封顶 %ld，本次不写（CPU_FLOOR）",
               p->name, mn, want);
         }
         continue;
@@ -8458,14 +8549,17 @@ static void caps_patrol_v20(int force, unsigned ai_groups) {
     if (rc == 1) {
       be_apply_max(p, p->max_owned);
       p->unreach_cap = 0;
-      if (force_policy || mono_sec() - g_restore_log_at[i] >= 60) {
-        g_restore_log_at[i] = mono_sec();
+      if (!kfloor_hold && p->kfloor > 0 && want <= p->kfloor) kfloor_clear(p);
+      if (force_policy || now_s - g_restore_log_at[i] >= 60) {
+        g_restore_log_at[i] = now_s;
         log("%s 上限 %ld -> %ld", p->name, cur, want);
       }
     } else if (rc < 0) {
+      long got = read_num(path);
       p->unreach_cap = want;
-      p->unreach_got = read_num(path);
-      p->unreach_at = mono_sec();
+      p->unreach_got = got;
+      p->unreach_at = now_s;
+      kfloor_learn(p, want, got, mn, now_s);
     }
     apply_governor(p);
   }
@@ -8546,11 +8640,13 @@ static void caps_patrol_ex(int force, unsigned ai_groups) {
     /* 常态巡检：厂商把上限顶高了就压回去；平台帽到期的那一拍例外。
        但 min 已经顶到 max（min==max）时不能跳过：这一簇没有任何下降空间，
        厂商想压也压不动，必须先让下限退开。 */
+    int kfloor_hold = 0;
+    want = kfloor_apply(&g_pol[i], want, now, &kfloor_hold);
     {
       char mp0[256];
       snprintf(mp0, sizeof mp0, "%s/scaling_min_freq", g_pol[i].dir);
       long f0 = read_num(mp0);
-      int squeezed = (f0 > 0 && f0 >= want);
+      int squeezed = (f0 > 0 && f0 > want);
       if (!force_policy && cur <= want && !squeezed && !(retest && cur < want)) continue;
     }
     /* force 升帽时先确认当前值就是模块上一轮写的那个。 */
@@ -8565,8 +8661,8 @@ static void caps_patrol_ex(int force, unsigned ai_groups) {
     char mpath[224];
     snprintf(mpath, sizeof mpath, "%s/scaling_min_freq", g_pol[i].dir);
     long floor = read_num(mpath);
-    /* 下限由平台管理；下限顶住目标时，本轮不写。 */
-    if (floor <= 0 || floor >= want) { cpu_floor_allows(path, want); continue; }
+    /* 下限高于目标封顶时让位；下限等于目标封顶时允许收紧。 */
+    if (floor <= 0 || floor > want) { cpu_floor_allows(path, want); continue; }
     if (cur == want) {          /* 写下去也不会变，别做无效写入 */
       g_pol[i].last_cap = want;
       g_pol[i].last_got = cur;
@@ -8579,8 +8675,9 @@ static void caps_patrol_ex(int force, unsigned ai_groups) {
     if (result < 0) {
       long got = read_num(path);
       if (got > 0 && got != want) {
+        int kf = kfloor_learn(&g_pol[i], want, got, floor, now);
         /* 写下去没动：内核真实下限比读到的 min 更高，记住这对值 */
-        if (force_policy) {
+        if (force_policy && !kf) {
           char gov[32] = {0}, gp[256];
           snprintf(gp, sizeof gp, "%s/scaling_governor", g_pol[i].dir);
           if (!read_file(gp, gov, sizeof gov)) trim(gov);
@@ -8588,7 +8685,7 @@ static void caps_patrol_ex(int force, unsigned ai_groups) {
               got < want ? "（厂商已压更低）" : "（写入未生效）",
               (got >= want && is_vendor_gov(gov)) ? "，厂商调速器接管" : "");
         }
-        else if (now - g_capfloor_log_at >= 600) {
+        else if (!kf && now - g_capfloor_log_at >= 600) {
           g_capfloor_log_at = now;
           log("%s 上限被内核夹在 %ld，按 %ld 生效", g_pol[i].name, got, got);
         }
@@ -8619,6 +8716,7 @@ static void caps_patrol_ex(int force, unsigned ai_groups) {
       be_apply_max(&g_pol[i], g_pol[i].max_owned);
       g_pol[i].unreach_cap = g_pol[i].unreach_got = g_pol[i].unreach_at = 0;
       g_pol[i].vcap = g_pol[i].vcap_at = g_pol[i].vcap_fails = 0;
+      if (!kfloor_hold && g_pol[i].kfloor > 0 && want <= g_pol[i].kfloor) kfloor_clear(&g_pol[i]);
       if (force_policy || now - g_restore_log_at[i] >= 60) {
         g_restore_log_at[i] = now;
         log("%s 上限 %ld -> %ld", g_pol[i].name, cur, want);
@@ -9745,8 +9843,10 @@ static void energy_slow_sample(const struct adapt *a, long now, int screen_off, 
   g_slow.screen_off = screen_off;
   g_slow.ma = batt_current_ma_now();
   long uv = read_num("/sys/class/power_supply/battery/voltage_now");
-  g_slow.mw = g_slow.ma >= 0 && g_slow.ma < 20000 && uv >= 2500000 && uv <= 10000000
-                ? (long)((int64_t)g_slow.ma * uv / 1000000) : -1;
+  long raw_mw = g_slow.ma >= 0 && g_slow.ma < 20000 && uv >= 2500000 && uv <= 10000000
+                  ? (long)((int64_t)g_slow.ma * uv / 1000000) : -1;
+  /* 充电时用负值区分充入功率，放电能量窗仍按 -1 跳过累计。 */
+  g_slow.mw = raw_mw > 0 && a->charging ? -raw_mw : raw_mw;
   g_slow.psi = screen_off || handback ? -1 : psi_cpu_pct();
   g_slow.skin = screen_off || handback ? -1 : skin_temp_c();
   g_slow.adpf = screen_off || handback ? -1 : adpf_headroom();
@@ -10668,6 +10768,10 @@ int main(int argc, char **argv) {
              got == want ? "可写" : "被夹到别的值", back);
     }
     return 0;
+  }
+  if (strcmp(cmd, "start") != 0) {
+    fprintf(stderr, "未知命令: %s\n用法: socfreqd {start|status|probe|probe_min|cores|export|version|ktune_info|stop|restart|uninstall}\n", cmd);
+    return 1;
   }
   if (!access(PAUSE_FILE, F_OK)) {
     (void)*(const volatile unsigned int *)&sf_tls_align_guard;

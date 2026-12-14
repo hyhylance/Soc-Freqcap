@@ -2074,7 +2074,14 @@ function renderMonitor() {
   m.appendChild(aiRow('电量', num(s.batt, -1) >= 0 ? s.batt + '%' : '—'));
   m.appendChild(aiRow('GPU 占用', sample('smart_gpu', '%')));
   m.appendChild(aiRow('CPU 占用', sample('smart_cpu', '%')));
-  m.appendChild(aiRow('电流', s.cur && s.cur !== '-1' ? (s.chg === '1' ? '充电 ' : '') + s.cur + ' mA' : '—'));
+  var curText = '—';
+  if (s.cur && s.cur !== '-1') {
+    curText = (s.chg === '1' ? '充电 ' : '') + Math.abs(num(s.cur, 0)) + ' mA';
+    var pwVal = num(s.pw, 0);
+    if (s.pw && pwVal !== -1 && pwVal !== 0)
+      curText += ' · ' + (Math.abs(pwVal) / 1000).toFixed(2) + ' W';
+  }
+  m.appendChild(aiRow('电流', curText));
   m.appendChild(aiRow('屏幕', s.screen === 'off' ? '熄屏' : '亮屏'));
   if (num(s.energy_seconds, 0) > 0)
     m.appendChild(aiRow('日用整机放电样本', (num(s.energy_mj, 0) / 3600000).toFixed(3) + ' Wh / 有效 ' + s.energy_seconds + ' s'));
@@ -2385,7 +2392,10 @@ function renderKernelTune(body) {
   var card = el('div', 'card');
   card.appendChild(el('p', 'seghint',
     '开启后调整 hispeed_load、升/降频限速，并按机型自适配 cpuset；关闭即还原。'));
-  var swRow = makeRow('内核参数动态调优', on ? '已开启' : '关闭', makeSwitch(on, function (v) {
+  var ktLive = (store.status && store.status.kt_active && store.status.kt_active !== '0')
+    ? ('已生效（' + (store.status.kt_writes || '0') + ' 节点）')
+    : (on ? '已开启' : '关闭');
+  var swRow = makeRow('内核参数动态调优', ktLive, makeSwitch(on, function (v) {
     setK('KERNEL_TUNE', v ? '2' : '0').then(function () {
       if (route.tab === 'adv' && route.adv) renderAdvGroup(route.adv);
     }).catch(function (e) { toast(humanize(e), { bad: true }); });

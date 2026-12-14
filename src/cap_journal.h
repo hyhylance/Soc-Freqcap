@@ -66,12 +66,12 @@ static int cpu_floor_allows(const char *path, long want) {
   if (!last || (size_t)(last - path) >= sizeof p - sizeof "/scaling_min_freq") return 0;
   snprintf(p, sizeof p, "%.*s/scaling_min_freq", (int)(last - path), path);
   long min = read_num(p);
-  if (min > 0 && min < want) return 1;
+  if (min > 0 && min <= want) return 1;
   static long last_log = -300;
   long now = mono_sec();
   if (now - last_log >= 300) {
     last_log = now;
-    log("CPU_FLOOR：下限 %ld 不允许目标 %ld，保留平台值 (%s)", min, want, path);
+    log("CPU_FLOOR：下限 %ld 高于目标 %ld，保留平台值 (%s)", min, want, path);
   }
   return 0;
 }

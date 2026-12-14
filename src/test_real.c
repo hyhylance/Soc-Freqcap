@@ -282,6 +282,12 @@ static void sf_test_smart_audit(void) {
              "AC-5：无有效样本时 smart_pct_tier 不钳超大核", NULL);
     g_sm.fsm = sv; cfg.pct[0] = sbig; cfg.pct[3] = slit;
     g_prime_state = save_prime;
+    int p = -1, pn = 0;
+    int s0 = smart_prime_confirm(2, 1, &p, &pn);
+    int s1 = smart_prime_confirm(s0, 1, &p, &pn);
+    int s2 = smart_prime_confirm(s1, 3, &p, &pn);
+    sf_check(s0 == 2 && s1 == 1 && s2 == 3 && p == 3 && pn == 0,
+             "AC-5：超大核降档需连续 2 拍确认，升档零延迟", NULL);
   }
 
   /* AC-2 亮屏/边沿预热、AC-3 熄屏收空闲、AC-4 STRATEGY 边沿 */
@@ -825,8 +831,13 @@ static int sf_beta9_checks(const char *dir) {
   snprintf(max_path, sizeof max_path, "%s/scaling_max_freq", dir);
   snprintf(min_path, sizeof min_path, "%s/scaling_min_freq", dir);
   if (write_text_file(max_path, "2400000\n") || write_text_file(min_path, "1500000\n")) return 2;
-  sf_check(cpu_cap_write(&p, max_path, 2400000, 1500000) < 0 && read_num(max_path) == 2400000 &&
-           read_num(min_path) == 1500000, "下限等于目标时不动 min/max", NULL);
+  sf_check(cpu_cap_write(&p, max_path, 2400000, 1400000) < 0 && read_num(max_path) == 2400000 &&
+           read_num(min_path) == 1500000, "下限高于目标时不动 min/max", NULL);
+  sf_check(cpu_cap_write(&p, max_path, 2400000, 1500000) == 1 && read_num(max_path) == 1500000,
+           "下限等于目标时允许收紧上限", NULL);
+  cap_record_set(max_path, NULL);
+  if (write_text_file(max_path, "2400000\n")) return 2;
+  p = (struct policy){.hw_min = 600000, .hw_max = 3500000, .cap = 2000000};
   sf_check(cpu_cap_write(&p, max_path, 2400000, 1800000) == 1 && g_cap_records_n == 1,
            "CPU 上限写前记账、回读取得所有权", NULL);
   g_cap_records_n = 0; cap_restore_saved();

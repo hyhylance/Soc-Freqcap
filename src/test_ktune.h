@@ -82,6 +82,34 @@ static int sf_ktune_checks(const char *dir) {
   if (sf_kt_fixture(priv[0], "up_rate_limit_us", "250\n")) return 2;
   sf_check(kept && !ktune_restore_at(journal) && kt_read(up0) == 100,
            "节点暂时消失保留记录，重新出现后归还原值", NULL);
+  int save_kt = cfg.kernel_tune, save_st = cfg.strategy, save_off = g_screen_off;
+  cfg.kernel_tune = 2; cfg.strategy = 1; g_screen_off = 0;
+  int smart_on = kt_target_style() == 2;
+  g_screen_off = 1;
+  int soff_off = kt_target_style() == 0;
+  cfg.kernel_tune = save_kt; cfg.strategy = save_st; g_screen_off = save_off;
+  sf_check(smart_on && soff_off, "智能模式下也按配置启用内核调优，熄屏自动还原", NULL);
+  if (sf_kt_fixture(pol[0].dir, "scaling_min_freq", "1500000\n") ||
+      sf_kt_fixture(pol[0].dir, "scaling_max_freq", "2400000\n")) return 2;
+  char max0[280];
+  snprintf(max0, sizeof max0, "%s/scaling_max_freq", pol[0].dir);
+  sf_check(cpu_floor_allows(max0, 1500000) == 1 && cpu_floor_allows(max0, 1800000) == 1 &&
+           cpu_floor_allows(max0, 1400000) == 0,
+           "CPU_FLOOR：下限等于目标时允许收紧，高于目标时退避", NULL);
+  struct policy kp = {.hw_min = 768000, .hw_max = 4608000};
+  snprintf(kp.name, sizeof kp.name, "policy6");
+  long tnow = mono_sec();
+  int held = 0;
+  sf_check(kfloor_learn(&kp, 1382400, 1497600, 883200, tnow) == 1 &&
+           kfloor_apply(&kp, 1017600, tnow + 1, &held) == 1497600 && held == 1 &&
+           kfloor_apply(&kp, 1017600, tnow + 35, &held) == 1017600 && held == 0,
+           "内核夹持底线：学习 1497600 后退避期内不硬写低目标，到期重探", NULL);
+  int pp = -1, pn = 0;
+  int c0 = smart_prime_confirm(2, 1, &pp, &pn);
+  int c1 = smart_prime_confirm(c0, 1, &pp, &pn);
+  int c2 = smart_prime_confirm(c1, 3, &pp, &pn);
+  sf_check(c0 == 2 && c1 == 1 && c2 == 3 && pn == 0,
+           "超大核状态：降档连续 2 拍确认，升档零延迟", NULL);
   printf("KTune: 通过 %d，失败 %d\n", sf_passes, sf_fails);
   return sf_fails ? 1 : 0;
 }

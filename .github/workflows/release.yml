@@ -155,6 +155,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: SocFreqcap-${{ steps.meta.outputs.ver_file }}
+          retention-days: 7
           path: |
             /tmp/soc-dist/Soc-Freqcap_${{ steps.meta.outputs.ver_file }}.zip
             /tmp/soc-dist/Soc-Freqcap_${{ steps.meta.outputs.ver_file }}.apk
@@ -168,15 +169,15 @@ jobs:
         run: |
           TAG="${GITHUB_REF_NAME}"
           if [[ "$GITHUB_REF" != refs/tags/* ]]; then
-            TAG="v2.6-beta3"
+            TAG="v2.6-beta4"
             git tag -f "$TAG"
             git push -f origin "$TAG"
           fi
           awk 'BEGIN{p=0} /^## /{if(p)exit; p=1} p{print}' CHANGELOG.md > /tmp/release_notes.md
-          gh release delete v1.0.0 -y >/dev/null 2>&1 || true
+          gh release list --limit 50 --json tagName --jq '.[].tagName' | while read -r old; do
+            [ -n "$old" ] && [ "$old" != "$TAG" ] && gh release delete "$old" -y >/dev/null 2>&1 || true
+          done
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release delete-asset "$TAG" "Soc._V2.6_Beta2.zip" -y >/dev/null 2>&1 || true
-            gh release delete-asset "$TAG" "Soc._V2.6_Beta2.apk" -y >/dev/null 2>&1 || true
             gh release edit "$TAG" --notes-file /tmp/release_notes.md >/dev/null 2>&1 || true
             gh release upload "$TAG" \
               "/tmp/soc-dist/Soc-Freqcap_${{ steps.meta.outputs.ver_file }}.zip" \

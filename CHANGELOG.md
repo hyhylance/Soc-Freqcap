@@ -1,3 +1,14 @@
+## V2.6 Beta4 ｜ versionCode 26004（实机深调与仓库精简版）
+
+- **`KERNEL_TUNE` 在智能模式下同步生效**：放开 `kt_target_style()` 对 `STRATEGY=smart` 的限制（仅熄屏时归零还原），使智能调度模式下也可使用省电/均衡/自定义 WALT `hispeed_load` 与升/降频限速调优；页面「内核参数动态调优」开关同步显示实时 `kt_active` 生效节点数。
+- **SM8850 内核夹持底线学习与退避（`kfloor`）**：新增 `kfloor_apply()` / `kfloor_learn()`，当高负载簇（如 SM8850 `policy6`）出现 `got > want` 的内核硬底线夹持（如 `1497600 kHz`）时，自动记住有效底线并在退避窗口内不再反复硬写低于底线的目标，消除每秒级重试与日志刷屏（按 `30s → 120s → 300s → 600s` 阶梯重探）。
+- **修正 `CPU_FLOOR` 边界与超大核状态防抖**：
+  - 将 `cpu_floor_allows()` 及巡检下限判定由 `<` / `>=` 修正为 `<=` / `>`，允许在 `scaling_min_freq == want` 时正常压回上限（仅 `min > want` 时退避让位）。
+  - 新增 `smart_prime_confirm()`，为智能模式超大核分档降档及重钳制增加连续 `2` 拍确认防抖，升档及 `core_peak >= 85%` 释放维持零延迟，大幅降低同 FSM 状态下的 `2~6s` 频点抖动。
+- **CLI、遥测与仓库精简**：
+  - 限制未知 CLI 子命令不再意外落入守护进程启动流程；`policy_vendor_max_init()` 按簇去重开机探测日志；`energy_slow_sample()` 充电态以负值区分充入功率（WebUI 同步展示实时功率 W）。
+  - 删除仓库根目录 `11` 个历史 `.apk` 与 `releases/` 下 `34` 个旧 `.zip` 冗余二进制文件；GitHub Release 自动精简为仅保留最新版本的模块 `.zip` 与配套 `.apk`。
+
 ## V2.6 Beta3 ｜ versionCode 26003（同步上游 202ef96 + 社区优化版）
 
 - **同步上游 `Mess1on/Soc-Freqcap`（`0eda06d..202ef96`）全部更新**：

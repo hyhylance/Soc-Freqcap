@@ -115,7 +115,7 @@ static int kt_check_ownership_at(const char *journal) {
 }
 
 static int kt_target_style(void) {
-  return cfg.strategy || g_screen_off ? 0 : cfg.kernel_tune;
+  return g_screen_off ? 0 : cfg.kernel_tune;
 }
 
 static void ktune_apply(int style) {
