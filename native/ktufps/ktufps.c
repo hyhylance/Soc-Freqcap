@@ -111,7 +111,7 @@ static int output(const struct fps_status *out, pid_t pid, const char *backend,
 
 int main(int argc, char **argv)
 {
-    (void)ktufps_tls_align_guard;
+    (void)*(const volatile unsigned int *)&ktufps_tls_align_guard;
     struct fps_symbol syms[FPS_MAX_SYM];
     if (argc == 2 && (!strcmp(argv[1], "--help") || !strcmp(argv[1], "-h"))) { usage(stdout); return 0; }
     if (argc == 2 && !strcmp(argv[1], "--version")) { puts(VERSION); return 0; }

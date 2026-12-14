@@ -10726,7 +10726,7 @@ int main(int argc, char **argv) {
     return 0;
   }
   if (!access(PAUSE_FILE, F_OK)) {
-    (void)sf_tls_align_guard;
+    (void)*(const volatile unsigned int *)&sf_tls_align_guard;
     printf("paused\n");
     return 0;
   }

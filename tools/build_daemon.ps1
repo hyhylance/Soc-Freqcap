@@ -76,7 +76,7 @@ if($dynamic){
   "模式: 动态链接（不编 -static，不跑 TLS 补丁）"
 } else {
   "模式: 静态链接"
-  $cflags = @('-static') + $cflags
+  $cflags = @('-static','-fno-emulated-tls') + $cflags
 }
 & $cc @cflags 2>&1 | Out-String
 if($LASTEXITCODE -ne 0){ "编译失败"; exit 1 }

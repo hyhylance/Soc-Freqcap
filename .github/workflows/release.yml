@@ -112,15 +112,19 @@ jobs:
         run: |
           mkdir -p /tmp/soc-dist
           CC="${{ steps.sdk.outputs.llvm_bin }}/aarch64-linux-android21-clang"
-          "$CC" -static -O2 -s -Wall -Wextra -Wl,-z,max-page-size=16384 -lz \
+          "$CC" -static -fno-emulated-tls -O2 -s -Wall -Wextra -Wl,-z,max-page-size=16384 -lz \
             -o /tmp/soc-dist/socfreqd src/socfreqd.c src/icon.c src/appinfo.c src/adapt.c
+          llvm-readelf -l /tmp/soc-dist/socfreqd | grep -E 'Type|LOAD|TLS' || true
           node tools/fix_tls_align.js /tmp/soc-dist/socfreqd
           pwsh -File tools/check_loadable.ps1 /tmp/soc-dist/socfreqd static
           "$CC" -fsyntax-only -Wall -Wno-unused-function -Wno-unused-variable -DSF_TEST \
             -I src src/socfreqd.c src/icon.c src/appinfo.c src/adapt.c
           rm -rf /tmp/ktufps_arm64
-          make -C native/ktufps CC="$CC" OUT=/tmp/ktufps_arm64 LDFLAGS="-static -s -Wl,-z,max-page-size=16384" all
+          make -C native/ktufps CC="$CC" OUT=/tmp/ktufps_arm64 \
+            CFLAGS="-O2 -Wall -Wextra -Werror -fno-emulated-tls" \
+            LDFLAGS="-static -s -Wl,-z,max-page-size=16384" all
           cp /tmp/ktufps_arm64/ktufps /tmp/soc-dist/ktufps
+          llvm-readelf -l /tmp/soc-dist/ktufps | grep -E 'Type|LOAD|TLS' || true
           node tools/fix_tls_align.js /tmp/soc-dist/ktufps
           pwsh -File tools/check_loadable.ps1 /tmp/soc-dist/ktufps static
 
