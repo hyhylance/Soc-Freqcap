@@ -8,14 +8,14 @@ Preserve the exact prefix `/socfreq/v1` through the HTTPS reverse proxy. No unpr
 
 | Method/path (after `/socfreq/v1`) | Request | Success |
 |---|---|---|
-| `POST /auth/register` | `{"username":"alice","password":"a-long-secret-passphrase"}` | 201 `{token,user:{username},quota}` |
+| `POST /auth/register` | `{"username":"alice","password":"a-long-secret"}` | 201 `{token,user:{username},quota}` |
 | `POST /auth/login` | Same | 200 `{token,user:{username},quota}` |
 | `POST /auth/logout` | Bearer, empty body | 200 `{"ok":true}` |
 | `GET /auth/me` | Bearer | 200 `{user:{username},quota}` |
 | `POST /ai/tune` | Bearer, tune JSON below | 200 `{recommendation,quota}` (v1 and v2 below) |
 | `GET /health` | None | 200 `{"ok":true}` if database readable; does not call/reveal model. Local unprefixed `/health` is also available. |
 
-Username: case-insensitive ASCII, 3–32 chars, starts with `[A-Za-z0-9_]`, remaining `[A-Za-z0-9_.-]`, returned lowercase. Password: 12–128 printable Unicode characters and at most 256 UTF-8 bytes; no normalization. Passwords use PBKDF2-HMAC-SHA-256 (600,000 iterations, random 128-bit salt). 256-bit bearer values are hashed with SHA-256 at rest. Login uses dummy KDF for missing accounts. SQLite enforces per-name (8), per-IP (30) and global (240) login attempt caps in ten-minute windows; registration caps are 5/IP and 40/global. Caps include success and clear on expiry; there is no permanent account lockout.
+Username: case-insensitive ASCII, 3–32 chars, starts with `[A-Za-z0-9_]`, remaining `[A-Za-z0-9_.-]`, returned lowercase. Password: 8–128 printable Unicode characters and at most 256 UTF-8 bytes; no normalization. Passwords use PBKDF2-HMAC-SHA-256 (600,000 iterations, random 128-bit salt). 256-bit bearer values are hashed with SHA-256 at rest. Login uses dummy KDF for missing accounts. SQLite enforces per-name (8), per-IP (30) and global (240) login attempt caps in ten-minute windows; registration caps are 5/IP and 40/global. Caps include success and clear on expiry; there is no permanent account lockout.
 
 ```json
 {"requestId":"a810597b-cbde-4a5b-a026-f95a815b636a","preference":"balanced","telemetry":{"cpuLoadPct":37.5,"current":{"FSM_TICK_S":2,"FSM_ALPHA":500}}}

@@ -5,25 +5,25 @@
 **按百分比给 CPU / GPU 封顶，进游戏自动交还系统**
 
 [![License](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/Version-V2.6%20Beta2-2f6bff.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-V2.6%20Beta3-2f6bff.svg)](CHANGELOG.md)
 [![Platform](https://img.shields.io/badge/Platform-Android%20%C2%B7%20arm64--v8a-3ddc84.svg)](#安装)
 [![Root](https://img.shields.io/badge/Root-SukiSU%20%7C%20KernelSU%20%7C%20Magisk%20%7C%20APatch-orange.svg)](#安装)
 
 适用于 SukiSU Ultra / KernelSU / Magisk / APatch 的调频模块，附带深度睡眠与独立 Android 控制端。
 
-版本：V2.6 Beta2（26002 · 社区优化版）
+版本：V2.6 Beta3（26003 · 同步上游 + 社区优化版）
 
-原作：梦笙Mess1on & Ktwo ｜ Fork 维护：hyhylance　·　[本分支优化](#v26-beta2-优化内容)　·　[安装](#安装)　·　[文档](#文档)　·　[许可](#许可)
+原作：梦笙Mess1on & Ktwo ｜ Fork 维护：hyhylance　·　[本分支优化](#v26-beta3-优化内容)　·　[安装](#安装)　·　[文档](#文档)　·　[许可](#许可)
 
 </div>
 
-> 本仓库基于上游 `Mess1on/Soc-Freqcap`（`V2.6 Beta1`，commit `0eda06d`）进行深度调优与问题修复，并配置了 GitHub Actions 自动测试、交叉编译与一键打包发布。在 SukiSU / KernelSU / Magisk 中**直接刷入 Release 中的 `Soc-Freqcap_V2.6_Beta2.zip` 压缩包即可**（压缩包内已自动打入重新编译的核心守护 `socfreqd`、`ktufps` 与配套控制端 `soc_freqcap.apk`）。
+> 本仓库基于上游 `Mess1on/Soc-Freqcap`（已同步至 commit `202ef96`）进行深度调优与问题修复，并配置了 GitHub Actions 自动测试、交叉编译与一键打包发布。在 SukiSU / KernelSU / Magisk 中**直接刷入 Release 中的 `Soc-Freqcap_V2.6_Beta3.zip` 压缩包即可**（压缩包内已自动打入重新编译的核心守护 `socfreqd`、`ktufps` 与配套控制端 `soc_freqcap.apk`）。
 
 ---
 
-## V2.6 Beta2 优化内容
+## V2.6 Beta3 优化内容
 
-相比上游 `V2.6 Beta1`，本分支针对高频旗舰平台（如 SM8850 Oryon）、日常能效与后台唤醒重点修正了以下内容（详细条目见 [CHANGELOG.md](CHANGELOG.md)）：
+相比上游 `202ef96`，本分支保留了上游全部游戏全量交还、硬件频点表校准与无 `chmod 0666` 节点账本改进，同时延续并兼容以下社区优化（详细条目见 [CHANGELOG.md](CHANGELOG.md)）：
 
 - **智能调度与高频 SoC（SM8850 等）适配**：
   - 限制 `fsm_scale_khz()` 在非满血状态（`w < 1.0`）相对 `2.03GHz` 参考核的向上放大倍率至 `1.35x`，避免 `3.6GHz+` 超大核/大核轻中载档位被过度拉高。
@@ -105,7 +105,7 @@
 
 ## 更新
 
-**V2.6 Beta2（26002）为社区优化构建版本。** 本版同样不写入在线 `updateJson`，不在管理器内自动覆盖更新。[update.json](update.json) 仅记录版本元信息。要更新或安装时，只需从本仓库 [Releases](https://github.com/hyhylance/Soc-Freqcap/releases) 下载最新 `Soc-Freqcap_V2.6_Beta2.zip`，直接在 **SukiSU Ultra / KernelSU / Magisk / APatch** 中「从本地安装」刷入该 `.zip` 即可（包内已包含配套控制端 APK，升级时自动保留 `/data/adb/soc_freqcap` 已有配置）。
+**V2.6 Beta3（26003）为同步上游 + 社区优化构建版本。** 本版同样不写入在线 `updateJson`，不在管理器内自动覆盖更新。[update.json](update.json) 仅记录版本元信息。要更新或安装时，只需从本仓库 [Releases](https://github.com/hyhylance/Soc-Freqcap/releases) 下载最新 `Soc-Freqcap_V2.6_Beta3.zip`，直接在 **SukiSU Ultra / KernelSU / Magisk / APatch** 中「从本地安装」刷入该 `.zip` 即可（包内已包含配套控制端 APK，升级时自动保留 `/data/adb/soc_freqcap` 已有配置）。
 
 更早版本安装包见 [releases/](releases/)；发版流程见 [docs/cli.md](docs/cli.md) 的「版本检查」一节。
 

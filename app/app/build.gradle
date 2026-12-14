@@ -11,7 +11,7 @@ def webUiAssets = ['index.html', 'soc-features.js', 'soc-context.js', 'soc-ai-pr
 def webUiOutput = layout.buildDirectory.dir('generated/webUiAssets')
 
 // Build-time public endpoint only. Do not put keys in an APK build property.
-def socApiBase = (project.findProperty('socApiBase') ?: '').toString().trim().replaceFirst('/$', '')
+def socApiBase = (project.findProperty('socApiBase') ?: 'https://120.55.64.192/socfreq/v1').toString().trim().replaceFirst('/$', '')
 if (socApiBase && !(socApiBase ==~ /https:\/\/[a-zA-Z0-9](?:[a-zA-Z0-9.-]*[a-zA-Z0-9])?(?::[0-9]{1,5})?\/socfreq\/v1/)) {
     throw new GradleException('socApiBase must be an HTTPS host and /socfreq/v1')
 }
@@ -48,12 +48,12 @@ android {
         minSdk 23
         targetSdk 34
         // App 版本；设备页另从已安装模块读取核心版本。
-        versionCode 26002
-        versionName 'V2.6 Beta2'
+        versionCode 26003
+        versionName 'V2.6 Beta3'
         def preview = project.findProperty('socPreview') == 'true'
         if (preview) {
             applicationIdSuffix '.ktwo.preview'
-            versionCode 26002
+            versionCode 26003
             versionNameSuffix ' V2.6 KTU-AI Preview'
         }
         manifestPlaceholders['watchEnabled'] = preview ? 'false' : 'true'

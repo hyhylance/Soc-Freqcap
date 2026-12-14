@@ -263,8 +263,10 @@ PSI 争用、皮肤/外壳温也参与选档；ADPF 从 `/data/adb/soc_freqcap/a
 - `GAME_DND=1`：进 GAMING 前读 `settings get global zen_mode` 记住原值，切到 1（仅优先）；
   离开游戏/交还系统/守护退出时还原。读不到（无 settings、命令失败）就完全不动作；
   本来就是「仅优先」时只记在位、不记原值，还原时不写。
-- `WIFI_PS`：`auto` = 不动；`on`/`off` 写 `/sys/module/wlan/parameters/wlan_pm`，
-  写前记账，守护停止时还原。
+- `WIFI_PS`：`auto` = 不动；`on`/`off` 只在亮屏日用修改 `wlan_pm`，游戏交还、熄屏和停止时恢复自持值。
+- `SYS_TUNE`：VM 与网络参数只在亮屏日用应用，写前记录原值和目标。交还时只恢复仍等于模块目标的值；
+  暂不可读的节点保留账本继续重试。旧版未记录的原值无法补猜。
+- `BOOT_TRIM`：旧键保留读取兼容，不再禁用应用或关闭全局扫描（这两类旧操作没有可验证的恢复账本）。
 
 > 没有做厂商性能限制组件恢复（perfd/thermal-engine 替空还原、emul_temp 清零），按你的要求撤掉了。
 

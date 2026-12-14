@@ -15,15 +15,15 @@ import android.view.inputmethod.InputMethodManager
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.util.Locale
+import android.os.Build
 
 /**
  * 游戏识别：把「当前前台是谁」告诉守护。
  *
- * 无障碍的 TYPE_WINDOW_STATE_CHANGED / TYPE_WINDOWS_CHANGED 带的是系统认的窗口包名，
- * 比 top-app cpuset 和 dumpsys 可靠；不读窗口内容（canRetrieveWindowContent=false）。
+ * TYPE_WINDOW_STATE_CHANGED / TYPE_WINDOWS_CHANGED trigger a fresh look at
+ * application windows. Only package names and bounds are used, not text.
  *
- * 通信方式：写自己 files 目录下的 fg_acc（一行包名），守护以 root 读、按 mtime 判新鲜；
+ * 通信方式：fg_acc 第一行是包名，第二行标记来自窗口枚举；守护按 mtime 判新鲜。
  * 每 20 秒刷一次 mtime 当心跳。服务被关后文件不再更新，守护自动回退原有探测。
  */
 class GameWatchService : AccessibilityService() {
@@ -79,7 +79,8 @@ class GameWatchService : AccessibilityService() {
         trailingQueued = false
         if (interactive()) {
             lastEvalMs = android.os.SystemClock.uptimeMillis()
-            mainAppFromWindows()?.let { write(it, false) }
+            val pkg = mainAppFromWindows()
+            if (pkg == null) forgetHint() else write(pkg, false)
         }
     }
 
@@ -93,6 +94,7 @@ class GameWatchService : AccessibilityService() {
                 // 先重新枚举窗口：切换瞬间的事件可能被系统丢掉
                 val cur = mainAppFromWindows()
                 if (cur != null) write(cur, true)
+                else forgetHint()
             }
             ui.postDelayed(this, HEARTBEAT_MS)
         }
@@ -119,10 +121,7 @@ class GameWatchService : AccessibilityService() {
         ui.post(heartbeat)
     }
 
-    /**
-     * 主应用 = 所有应用窗口里面积最大的那个。
-     * 只看事件包名会被浮窗/对话框/输入法骗到；按面积选才是用户正在看的界面。
-     */
+    /** Prefer a focused split pane, but not PiP or a small floating window. */
     private fun mainAppFromWindows(): String? {
         val ws = try {
             windows
@@ -132,26 +131,30 @@ class GameWatchService : AccessibilityService() {
 
         var best: String? = null
         var bestArea = 0L
+        var focused: String? = null
+        var focusedArea = 0L
+        val screen = resources.displayMetrics.let { it.widthPixels.toLong() * it.heightPixels }
         for (w in ws) {
             if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
-            val root = w.root ?: continue
-            val p = root.packageName ?: continue
-            val pkg = p.toString()
+            if (Build.VERSION.SDK_INT >= 30 && w.displayId != android.view.Display.DEFAULT_DISPLAY) continue
+            if (Build.VERSION.SDK_INT >= 26 && w.isInPictureInPictureMode) continue
+            val pkg = w.root?.packageName?.toString() ?: continue
             if (shouldIgnore(pkg)) continue
             val r = Rect()
             w.getBoundsInScreen(r)
-            val area = r.width().toLong() * r.height()
-            if (area > bestArea) {
-                bestArea = area
-                best = pkg
-            }
+            val area = r.width().coerceAtLeast(0).toLong() * r.height().coerceAtLeast(0)
+            if (area > bestArea) { bestArea = area; best = pkg }
+            if (w.isFocused && area > focusedArea) { focusedArea = area; focused = pkg }
         }
-        return best
+        if (focused != null && (focusedArea * 5 >= screen * 2 || focusedArea == bestArea)) return focused
+        return best?.takeIf { bestArea * 5 >= screen * 2 }
     }
 
     private fun shouldIgnore(pkg: String?): Boolean {
         if (pkg.isNullOrEmpty() || pkg.indexOf('.') < 0) return true
-        if (pkg.contains("gamespace") || pkg.contains("gameassist")) return true
+        if (listOf("gamespace", "gameassist", "gameopt", "gamecenter", "oplus.games", "coloros.games")
+                .any { pkg.contains(it) }) return true
+        if (pkg == "com.omarea.vtools" || pkg == "bin.mt.plus" || pkg == "bin.mt.plus.canary") return true
         return ignore.contains(pkg)
     }
 
@@ -177,13 +180,13 @@ class GameWatchService : AccessibilityService() {
             return
         }
         lastEvalMs = now
-        var pkg = mainAppFromWindows()
-        if (pkg == null) {
-            val p = event.packageName ?: return
-            if (shouldIgnore(p.toString())) return
-            pkg = p.toString()
-        }
-        write(pkg, false)
+        val pkg = mainAppFromWindows()
+        if (pkg == null) forgetHint() else write(pkg, false)
+    }
+
+    private fun forgetHint() {
+        lastPkg = null
+        File(filesDir, FILE_NAME).delete()
     }
 
     override fun onInterrupt() {
@@ -206,7 +209,7 @@ class GameWatchService : AccessibilityService() {
             val dir = filesDir
             val tmp = File(dir, "$FILE_NAME.tmp")
             out = FileOutputStream(tmp)
-            out.write((pkg + "\n").toByteArray(Charsets.UTF_8))
+            out.write((pkg + "\nwindow\n").toByteArray(Charsets.UTF_8))
             // Volatile hint, not persistent policy; atomic rename is sufficient.
             out.close()
             out = null

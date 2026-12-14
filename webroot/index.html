@@ -1652,6 +1652,7 @@ function stateInfo(s) {
   if (s.paused === '1') return s.alive === '1' ? { t: '正在停止', cls: 'warn' } : { t: '已暂停', cls: 'off' };
   if (s.alive === '0') return { t: '未运行', cls: 'off' };
   var st = s.state || '';
+  if (st === 'game' && s.reason === 'game' && (s.screen === 'off' || s.screen === 'deep')) st = 'full';
   if (st === 'normal') {
     return { t: (s.screen === 'off' && s.soff_keep === '1') ? '熄屏 · 保持封顶' : '常态限频中', cls: '' };
   }
@@ -1659,7 +1660,7 @@ function stateInfo(s) {
     if (s.handoff_pending === '1') return { t: s.reason === 'game' ? '已识别游戏 · 正在交还系统' : '正在交还系统', cls: 'warn' };
     var why = s.reason || '';
     var m = { boot: '开机满血 · 暂不封顶', screen: '熄屏解除 · 已交还系统', app: '应用满血 · 已交还系统' };
-    return { t: m[why] || (s.handoff_pending === '0' ? '游戏中 · 已交还系统' : '游戏中 · 交权未确认'), cls: s.handoff_pending === '0' ? '' : 'warn' };
+    return { t: m[why] || (s.handoff_pending === '0' ? '游戏中 · 模块限制已交还' : '游戏中 · 交权未确认'), cls: s.handoff_pending === '0' ? '' : 'warn' };
   }
   if (st === 'full') {
     if (s.handoff_pending === '1') return { t: '熄屏 · 正在交还系统', cls: 'warn' };
@@ -1693,20 +1694,26 @@ function renderCapReadback(s) {
   if (!details || !rows) return;
   function mhz(v, div) { return Number(v) > 0 ? (Number(v) / div).toFixed(1) : '—'; }
   var sources = {base:'策略', app:'应用/最低档', category:'分类', aux:'辅助限频'};
+  var game = s.state === 'game' && s.reason === 'game';
   var lines = Object.keys(s).filter(function (k) { return /^cpu_cap\d+$/.test(k); }).sort().map(function (k) {
     var v = String(s[k]).split(',');
+    if (game && v[4] === 'handback') {
+      return 'CPU ' + (['超大核','大核2','大核','小核'][Number(v[0])] || '') + '：' +
+        mhz(v[3],1000) + ' / ' + mhz(v[6],1000) + (v[5] === '1' ? ' · 模块请求待恢复' : '');
+    }
     return 'CPU ' + (['超大核','大核2','大核','小核'][Number(v[0])] || '') + '：' +
       [mhz(v[1],1000), mhz(v[2],1000), mhz(v[3],1000)].join(' / ') + '　' + (sources[v[4]] || '') +
       (v[5] === '1' ? ' · 等待确认' : '');
   });
-  if (s.gpu_cap) {
+  if (!game && s.gpu_cap) {
     var v = String(s.gpu_cap).split(',');
     lines.push('GPU：' + [mhz(v[0],1e6),mhz(v[1],1e6),mhz(v[2],1e6)].join(' / ') +
       (v[3] === '3' ? ' · DEBUG 层' : '') + (v[4] === '1' ? ' · 等待确认' : ''));
   }
-  details.hidden = !lines.length || s.state !== 'normal' || s.handoff_pending === '1';
+  details.hidden = !lines.length || (!game && (s.state !== 'normal' || s.handoff_pending === '1'));
   if (details.hidden) { rows.textContent = ''; return; }
-  var text = ['请求 / 目标频点 / 节点读回（MHz）'].concat(lines).join('\n');
+  var legend = game ? '当前上限 / 硬件最高（MHz）\n模块让位不等于平台解除上限。' : '请求 / 目标频点 / 节点读回（MHz）';
+  var text = [legend].concat(lines).join('\n');
   if (rows.textContent !== text) { rows.style.whiteSpace = 'pre-line'; rows.textContent = text; }
 }
 

@@ -142,69 +142,33 @@ restore_govs() {
   if [ "$_rf" = 0 ]; then rm -f "$G"; else echo "  保留账本：$G"; fi
 }
 
-# cpuset 兜底：cpuset.saved 每行 "<path> <mask> <mode>"，掩码不是纯数字，
-# 不能走 restore_from；这里只写回掩码并还原权限。
-restore_cpuset() {
-  C="$1/run/cpuset.saved"
-  [ -f "$C" ] || return 0
-  _rf=0
-  while read -r NODE MASK MODE; do
-    [ -e "$NODE" ] || continue
-    case "$MASK" in ''|*[!0-9,-]*) continue ;; esac
-    chmod 0644 "$NODE" 2>/dev/null
-    echo "$MASK" > "$NODE" 2>/dev/null
-    _now=$(cat "$NODE" 2>/dev/null | tr -d ' \r\n')
-    [ "$_now" = "$MASK" ] || {
-      _rf=1
-      echo "  cpuset 未还原：$NODE（期望 $MASK，实际 ${_now:-读不到}）"
-    }
-    case "$MODE" in ''|*[!0-7]*) MODE=644 ;; esac
-    chmod "$MODE" "$NODE" 2>/dev/null
-  done < "$C"
-  if [ "$_rf" = 0 ]; then rm -f "$C"; else echo "  保留账本：$C"; fi
+# Scheduling journals: older rows have no last-written column.
+# For new rows, a third-party change is not ours to restore.
+sched_equal() {
+  [ "$2" = "$3" ] && return 0
+  case "$1" in
+    *uclamp.*) awk -v a="$2" -v b="$3" 'BEGIN { if(a ~ /^[0-9]+([.][0-9]+)?$/ && b ~ /^[0-9]+([.][0-9]+)?$/ && a+0==b+0) exit 0; exit 1 }' ;;
+    *) return 1 ;;
+  esac
 }
 
-# uclamp.max 兜底：原值可能是 max / 50.00 / 1024，按字符串原样写回。
-restore_uclamp() {
-  U="$1/run/uclamp.saved"
-  [ -f "$U" ] || return 0
+restore_sched_strings() {
+  _sj="$1/run/$2.saved"
+  [ -f "$_sj" ] || return 0
   _rf=0
-  while read -r NODE VAL MODE; do
-    [ -e "$NODE" ] || continue
-    [ -n "$VAL" ] || continue
-    chmod 0644 "$NODE" 2>/dev/null
-    echo "$VAL" > "$NODE" 2>/dev/null
-    _now=$(cat "$NODE" 2>/dev/null | tr -d ' \r\n')
-    [ "$_now" = "$VAL" ] || {
-      _rf=1
-      echo "  uclamp.max 未还原：$NODE（期望 $VAL，实际 ${_now:-读不到}）"
-    }
-    case "$MODE" in ''|*[!0-7]*) MODE=644 ;; esac
-    chmod "$MODE" "$NODE" 2>/dev/null
-  done < "$U"
-  if [ "$_rf" = 0 ]; then rm -f "$U"; else echo "  保留账本：$U"; fi
-}
-
-# 后台分组账本：background / system-background 的 uclamp.max 与 background cpuset。
-# 和 uclamp/cpuset 一样是字符串值，必须单独还原；漏掉会留下"卸载后后台仍被收窄"。
-restore_bgcgroup() {
-  B="$1/run/bgcgroup.saved"
-  [ -f "$B" ] || return 0
-  _rf=0
-  while read -r NODE VAL MODE; do
-    [ -e "$NODE" ] || continue
-    [ -n "$VAL" ] || continue
-    chmod 0644 "$NODE" 2>/dev/null
-    echo "$VAL" > "$NODE" 2>/dev/null
-    _now=$(cat "$NODE" 2>/dev/null | tr -d ' \r\n')
-    [ "$_now" = "$VAL" ] || {
-      _rf=1
-      echo "  后台分组未还原：$NODE（期望 $VAL，实际 ${_now:-读不到}）"
-    }
-    case "$MODE" in ''|*[!0-7]*) MODE=644 ;; esac
-    chmod "$MODE" "$NODE" 2>/dev/null
-  done < "$B"
-  if [ "$_rf" = 0 ]; then rm -f "$B"; else echo "  保留账本：$B"; fi
+  while read -r NODE VAL MODE WANT EXTRA; do
+    case "$NODE" in /*) ;; *) _rf=1; continue ;; esac
+    [ -n "$VAL" ] && [ -z "$EXTRA" ] || { _rf=1; continue; }
+    _now=$(cat "$NODE" 2>/dev/null) || { _rf=1; continue; }
+    if sched_equal "$NODE" "$_now" "$VAL"; then continue; fi
+    if [ -n "$WANT" ] && ! sched_equal "$NODE" "$_now" "$WANT"; then continue; fi
+    _check=$(cat "$NODE" 2>/dev/null) || { _rf=1; continue; }
+    sched_equal "$NODE" "$_now" "$_check" || { _rf=1; continue; }
+    if ! printf '%s\n' "$VAL" > "$NODE" 2>/dev/null; then _rf=1; continue; fi
+    _now=$(cat "$NODE" 2>/dev/null) || { _rf=1; continue; }
+    sched_equal "$NODE" "$_now" "$VAL" || _rf=1
+  done < "$_sj"
+  if [ "$_rf" = 0 ]; then rm -f "$_sj"; else echo "  保留账本：$_sj"; fi
 }
 
 # 超大核离线账本：每行 "<online 节点> <原值> <mode>"，原值只会是 1。
@@ -247,33 +211,8 @@ restore_ppm() {
   if [ "$_rf" = 0 ]; then rm -f "$P"; else echo "  保留账本：$P"; fi
 }
 
-restore_msm() {
-  M="$1/run/msm.saved"
-  [ -f "$M" ] || return 0
-  if [ -e /sys/module/msm_performance/parameters/cpu_max_freq ]; then
-    N=/sys/module/msm_performance/parameters/cpu_max_freq
-  elif [ -e /sys/kernel/msm_performance/parameters/cpu_max_freq ]; then
-    N=/sys/kernel/msm_performance/parameters/cpu_max_freq
-  else
-    rm -f "$M"
-    return 0
-  fi
-  # msm 只改写到的 CPU；没写到的会继续吃旧帽。还原时给所有存在的
-  # CPU 都写一条：原串有值用原值，没有写 0（0=解除，-1 会被拒）。
-  _orig=$(cat "$M" 2>/dev/null)
-  _payload=
-  for _c in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
-    [ -e "/sys/devices/system/cpu/cpu$_c" ] || continue
-    _v=$(printf ' %s ' "$_orig" | tr ' ' '\n' | awk -F: -v c="$_c" '$1 == c { print $2; exit }')
-    [ -n "$_v" ] || _v=0
-    _payload="$_payload $_c:$_v"
-  done
-  if [ -n "$_payload" ] && printf '%s\n' "${_payload# }" > "$N" 2>/dev/null; then
-    rm -f "$M"
-  else
-    echo "  保留账本：$M"
-  fi
-}
+# A legacy MSM snapshot has no per-CPU ownership. The daemon owns restoration;
+# if it could not finish, back up the journal rather than replay stale limits.
 
 # 两处都要兜：账本现在在 $DATA/run，旧版本写在 $MODDIR/run，
 # 从旧版本直升时账本可能仍留在模块目录里，只兜一处等于留一半。
@@ -286,12 +225,17 @@ for BASE in "$DATA" "$MODDIR"; do
   restore_from "$BASE"
   restore_perms "$BASE"
   restore_govs "$BASE"
-  restore_cpuset "$BASE"
-  restore_uclamp "$BASE"
-  restore_bgcgroup "$BASE"
+  restore_sched_strings "$BASE" gov_owned
+  restore_sched_strings "$BASE" idle_uclamp
+  restore_sched_strings "$BASE" cpuset
+  restore_sched_strings "$BASE" uclamp
+  if [ ! -f "$BASE/run/idle_uclamp.saved" ] && [ ! -f "$BASE/run/cpuset.saved" ]; then
+    restore_sched_strings "$BASE" bgcgroup
+  fi
+  restore_sched_strings "$BASE" wifi_ps
   restore_bigoff "$BASE"
   restore_ppm "$BASE"
-  restore_msm "$BASE"
+  : # MSM is restored by the daemon; see the retained journals below.
 done
 
 
@@ -408,9 +352,13 @@ stop_procs KILL
 _rem=0
 for _j in "$DATA/run/nodes.saved" "$DATA/run/perms.saved" "$DATA/run/govs.saved" \
           "$DATA/run/cpuset.saved" "$DATA/run/uclamp.saved" "$DATA/run/bgcgroup.saved" \
-          "$DATA/run/bigoffline.saved" "$DATA/run/ppm.saved" "$DATA/run/msm.saved" "$GSNAP" "$SNAP" "$BOOST" /dev/soc_freqcap/caps.saved \
+          "$DATA/run/idle_uclamp.saved" "$DATA/run/gov_owned.saved" \
+          "$DATA/run/wifi_ps.saved" /dev/soc_freqcap/sys_tune.saved \
+          "$DATA/run/bigoffline.saved" "$DATA/run/ppm.saved" "$DATA/run/msm.saved" "$GSNAP" "$SNAP" "$BOOST" /dev/soc_freqcap/caps.saved /dev/soc_freqcap/msm.owned.saved \
           "$MODDIR/run/nodes.saved" "$MODDIR/run/perms.saved" "$MODDIR/run/govs.saved" \
           "$MODDIR/run/cpuset.saved" "$MODDIR/run/uclamp.saved" "$MODDIR/run/bgcgroup.saved" \
+          "$MODDIR/run/idle_uclamp.saved" "$MODDIR/run/gov_owned.saved" \
+          "$MODDIR/run/wifi_ps.saved" \
           "$MODDIR/run/bigoffline.saved" "$MODDIR/run/ppm.saved" "$MODDIR/run/msm.saved"; do
   [ -f "$_j" ] && _rem=1
 done
@@ -418,7 +366,7 @@ if [ "$_rem" = 1 ]; then
   mkdir -p /data/local/tmp/soc_freqcap_restore 2>/dev/null
   cp -f "$DATA/run"/*.saved /data/local/tmp/soc_freqcap_restore/ 2>/dev/null
   cp -f "$MODDIR/run"/*.saved /data/local/tmp/soc_freqcap_restore/ 2>/dev/null
-  for _file in "$SNAP" "$BOOST" /dev/soc_freqcap/caps.saved; do
+  for _file in "$SNAP" "$BOOST" /dev/soc_freqcap/caps.saved /dev/soc_freqcap/msm.owned.saved /dev/soc_freqcap/msm.last /dev/soc_freqcap/sys_tune.saved; do
     [ ! -f "$_file" ] || cp -f "$_file" /data/local/tmp/soc_freqcap_restore/ 2>/dev/null
   done
   echo "警告：还有账本没还原，原始值已备份到 /data/local/tmp/soc_freqcap_restore"

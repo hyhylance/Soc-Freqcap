@@ -27,7 +27,7 @@ def credentials(body):
     if type(body) is dict and set(body) == {"username", "password"}:
         name, password = body["username"], body["password"]
         if (type(name) is str and USERNAME.fullmatch(name) and type(password) is str
-            and 12 <= len(password) <= 128 and all(c.isprintable() for c in password)
+            and 8 <= len(password) <= 128 and all(c.isprintable() for c in password)
             and len(password.encode("utf-8")) <= 256):
             return name.lower(), password
     raise ApiError(400, "INVALID_CREDENTIAL_FORMAT", "Invalid username or password format.")

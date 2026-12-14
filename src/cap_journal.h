@@ -1,7 +1,7 @@
 /* 启动期账本：记录写前值、原值、请求值和有界的回读确认期。
  * 已确认的记录只认最后一次写入值，不能把旧频点当作模块所有。 */
 #define CAPS_JOURNAL TMP_RUN "/caps.saved"
-#define CAP_TRACK_MAX (2 * MAX_POLICY + 5)
+#define CAP_TRACK_MAX (4 * MAX_POLICY + 5)
 #define CAP_SETTLE_MS 3000
 enum cap_result { CAP_REJECTED = -2, CAP_ERROR = -1, CAP_READY = 0, CAP_SETTLING = 1 };
 struct cap_record { char path[320]; long before, previous, wanted; int cpu; long settle_until; };
@@ -87,6 +87,14 @@ static int cap_in_window(long deadline) {
   return deadline > now && deadline - now <= CAP_SETTLE_MS;
 }
 
+/* cpufreq's sysfs read reports the effective QoS ceiling, not our request.
+ * A CPU write accepted by the driver can remain masked after the polling
+ * deadline. Keep its evidence until the visible value actually changes. */
+static int cap_request_unresolved(const struct cap_record *r, long cur) {
+  return r->settle_until && cur == r->previous && cur != r->wanted &&
+         (r->cpu || cap_in_window(r->settle_until));
+}
+
 /* A missing read never proves that a submitted write was lost. */
 static int cap_observe_record(const char *path, long got) {
   const struct cap_record *r = cap_record_find(path);
@@ -94,8 +102,7 @@ static int cap_observe_record(const char *path, long got) {
   if (!r) return CAP_READY;
   if (got < 0) return CAP_SETTLING;
   if (got == r->wanted && !r->settle_until) return CAP_READY;
-  if (got == r->previous && got != r->wanted && cap_in_window(r->settle_until))
-    return CAP_SETTLING;
+  if (cap_request_unresolved(r, got)) return CAP_SETTLING;
   struct cap_record next = *r;
   const struct cap_record *keep = NULL;
   if (got != r->before && (got == r->wanted || (r->settle_until && got == r->previous))) {
@@ -137,11 +144,20 @@ static int cap_record_is_floor(const struct cap_record *r) {
   return leaf && !strcmp(leaf, "/scaling_min_freq");
 }
 
+static int cap_record_is_walt(const struct cap_record *r) {
+  const char *leaf = strrchr(r->path, '/');
+  return leaf && (!strcmp(leaf, "/rtg_boost_freq") || !strcmp(leaf, "/hispeed_cond_freq"));
+}
+
+static int cap_restore_stage(const struct cap_record *r) {
+  return cap_record_is_walt(r) ? 0 : cap_record_is_floor(r) ? 2 : 1;
+}
+
 static int cap_restore_one(const struct cap_record *r) {
   long cur = read_num(r->path);
   if (cur < 0) return -1;
   /* In particular, a first pending write may still read the original value. */
-  if (cur == r->previous && cur != r->wanted && cap_in_window(r->settle_until)) return -1;
+  if (cap_request_unresolved(r, cur)) return -1;
   if (cur == r->before || (cur != r->wanted && cur != r->previous)) return 0;
   if (cap_record_is_floor(r)) {
     char max_path[320];
@@ -168,9 +184,9 @@ static void cap_restore_saved(void) {
   fclose(f);
   if (g_cap_records_bad) { log("WARN 封顶账本格式不完整，保留且不写频率帽"); return; }
   int keep = 0;
-  /* Raising a saved floor may require the original ceiling to be back first. */
-  for (int floors = 0; floors <= 1; floors++)
-    for (int i = 0; i < n; i++) if (cap_record_is_floor(&rows[i]) == floors && cap_restore_one(&rows[i])) {
+  /* Remove dependent WALT settings before CPU/GPU ceilings, then restore floors. */
+  for (int stage = 0; stage <= 2; stage++)
+    for (int i = 0; i < n; i++) if (cap_restore_stage(&rows[i]) == stage && cap_restore_one(&rows[i])) {
       /* Keep the array intact through both passes. */
       rows[i].cpu |= 2;
     }
@@ -191,6 +207,14 @@ static int cap_restore_pending(const char *path) {
   return 0;
 }
 
+static void cap_release_walt(void) {
+  for (int i = 0; i < g_cap_records_n;) {
+    char path[sizeof g_cap_records[0].path];
+    snprintf(path, sizeof path, "%s", g_cap_records[i].path);
+    if (!cap_record_is_walt(&g_cap_records[i]) || cap_restore_pending(path)) i++;
+  }
+}
+
 /* Min nodes use the same compare-before-restore record, but no min-vs-max guard
  * on application. Release caps first, then restore the recorded min. */
 static int floor_apply_tracked(const char *path, long cur, long want) {
@@ -202,6 +226,7 @@ static void cap_release_remaining(int floors) {
   for (int i = 0; i < g_cap_records_n;) {
     char path[sizeof g_cap_records[0].path];
     snprintf(path, sizeof path, "%s", g_cap_records[i].path);
-    if (cap_record_is_floor(&g_cap_records[i]) != floors || cap_restore_pending(path)) i++;
+    if (cap_record_is_walt(&g_cap_records[i]) || cap_record_is_floor(&g_cap_records[i]) != floors ||
+        cap_restore_pending(path)) i++;
   }
 }

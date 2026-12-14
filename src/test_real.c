@@ -735,7 +735,13 @@ static void sf_test_walt_follow(void) {
   int save_n = g_npol;
   int save_follow = cfg.gov_walt_follow;
   int save_screen = g_screen_off;
-  memset(g_waltf_orig, 0, sizeof g_waltf_orig);
+  struct policy saved = g_pol[0];
+  char mx[300], mn[300];
+  snprintf(mx, sizeof mx, "%s/scaling_max_freq", p0);
+  snprintf(mn, sizeof mn, "%s/scaling_min_freq", p0);
+  if (write_text_file(mx, "2000000\n") || write_text_file(mn, "300000\n")) {
+    sf_check(0, "准备 WALT 假节点", NULL); return;
+  }
   memset(&g_pol[0], 0, sizeof g_pol[0]);
   snprintf(g_pol[0].dir, sizeof g_pol[0].dir, "%s", p0);
   snprintf(g_pol[0].name, sizeof g_pol[0].name, "fake0");
@@ -747,21 +753,26 @@ static void sf_test_walt_follow(void) {
   /* 1) 开：封顶低于原值 → 收到封顶；原值 0 的节点保持 0 */
   cfg.gov_walt_follow = 1;
   walt_follow_apply();
+  sf_check(read_num(rp) == 787200, "没有自持 CPU 帽时不镜像配置目标", NULL);
+  sf_check(cpu_cap_write(&g_pol[0], mx, 2000000, 600000) == 1, "取得 CPU 上限归属", NULL);
+  walt_follow_apply();
   sf_check(read_num(rp) == 600000, "封顶低于原值时 rtg_boost_freq 跟到封顶", NULL);
   sf_check(read_num(hp) == 0, "原值为 0 的 hispeed_cond_freq 保持 0", NULL);
 
   /* 2) 封顶抬高到原值之上 → 回到原值，不越过 */
-  g_pol[0].cap = 1900000;
+  sf_check(cpu_cap_write(&g_pol[0], mx, 600000, 1900000) == 1, "放宽自持 CPU 帽", NULL);
   walt_follow_apply();
   sf_check(read_num(rp) == 787200, "封顶高于原值时回到原值", NULL);
 
   /* 3) 关掉 → 还原首次读到的原值 */
-  g_pol[0].cap = 400000;
+  sf_check(cpu_cap_write(&g_pol[0], mx, 1900000, 400000) == 1, "重新收紧自持 CPU 帽", NULL);
   walt_follow_apply();
   int pressed = read_num(rp) == 400000;
   cfg.gov_walt_follow = 0;
   walt_follow_apply();
   sf_check(pressed && read_num(rp) == 787200, "关闭开关后还原首次读到的原值", NULL);
+  cap_restore_pending(mx); unlink(mx); unlink(mn);
+  g_pol[0] = saved;
 
   cfg.gov_walt_follow = save_follow;
   g_screen_off = save_screen;
@@ -848,6 +859,11 @@ static int sf_beta9_checks(const char *dir) {
   sf_check(cpu_cap_sync(&p, max_path, -1) == CAP_SETTLING &&
            cpu_cap_write(&p, max_path, 2400000, 1600000) < 0 && read_num(max_path) == 2400000,
            "未确认时不重写；读不到节点仍保留请求", NULL);
+  delayed.settle_until = mono_ms() - 1;
+  if (cap_record_set(max_path, &delayed)) return 2;
+  sf_check(cpu_cap_sync(&p, max_path, 2400000) == CAP_SETTLING && cap_restore_pending(max_path) &&
+           g_cap_records_n == 1 && read_num(max_path) == 2400000,
+           "CPU 有效上限仍是旧值时，超过确认窗口也不丢请求或重写", NULL);
   g_cap_records_n = 0; cap_restore_saved();
   sf_check(g_cap_records_n == 1 && cap_restore_pending(max_path),
            "首写延迟经过崩溃恢复和游戏交还仍保留原帽", NULL);
@@ -1052,11 +1068,170 @@ static int sf_beta9_checks(const char *dir) {
   w = sf_stream("mFocusedApp=ActivityRecord{g u0 com.test.game/.Main}\n");
   sf_check(w && fg_from_stream(w, fg) < 0, "单独历史焦点不是游戏证据", NULL);
   if (w) fclose(w);
+  snprintf(g_pkgs[0], PKG_LEN, "com.tencent.tmgp.cf");
+  int ev = FG_WIN_UNKNOWN;
+  w = sf_stream("Display: mDisplayId=0\nmCurrentFocus=Window{f u0 com.chat.app/.Float}\n"
+                "  * Task{a #12 type=standard A=10123:com.chat.app U=0 visible=true visibleRequested=true mode=freeform translucent=false}\n"
+                "  * Task{b #11 type=standard A=10104:com.tencent.tmgp.cf U=0 visible=true visibleRequested=true mode=fullscreen translucent=false}\n");
+  sf_check(w && !fg_from_stream_ex(w, fg, &ev) && ev == FG_WIN_VISIBLE && is_game(fg),
+           "普通自由窗覆盖穿越火线仍识别主屏游戏", NULL);
+  if (w) fclose(w);
+  w = sf_stream("Display: mDisplayId=0\nmCurrentFocus=Window{f u0 com.miui.home/.Home}\n"
+                "mTopFullscreenOpaqueWindowState=Window{g u0 com.tencent.tmgp.cf/.Game}\n");
+  sf_check(w && !fg_from_stream_ex(w, fg, &ev) && !is_game(fg) && fg_window_confirms_exit(ev, fg),
+           "明确返回 HOME 优先于旧全屏游戏信息", NULL);
+  if (w) fclose(w);
+  w = sf_stream("Display: mDisplayId=0\nmCurrentFocus=Window{f u0 NotificationShade}\n"
+                "mFocusedApp=ActivityRecord{h u0 com.android.launcher/.Launcher t2}\n"
+                "  * Task{b #11 type=standard A=10104:com.tencent.tmgp.cf U=0 visible=false visibleRequested=false mode=fullscreen translucent=false}\n");
+  sf_check(w && !fg_from_stream_ex(w, fg, &ev) && !strcmp(fg,"com.android.launcher") && fg_window_confirms_exit(ev, fg),
+           "通知栏覆盖时，真实主屏桌面可证明游戏退出", NULL);
+  if (w) fclose(w);
+  w = sf_stream("Display: mDisplayId=0\nmCurrentFocus=Window{f u0 NotificationShade}\n"
+                "mFocusedApp=ActivityRecord{h u0 com.android.launcher/.Launcher t2}\n"
+                "  * Task{b #11 type=standard A=10104:com.tencent.tmgp.cf U=0 visible=true visibleRequested=true mode=fullscreen translucent=false}\n");
+  sf_check(w && !fg_from_stream_ex(w, fg, &ev) && is_game(fg), "主屏游戏仍可见时不借桌面字段误退", NULL);
+  if (w) fclose(w);
+  long ex = 0;
+  sf_check(game_exit_wait(&ex, 11, 30, 1, FG_WIN_DIRECT) == 0 &&
+           game_exit_wait(&ex, 12, 30, 0, FG_WIN_UNKNOWN) < 0 &&
+           game_exit_wait(&ex, 20, 30, 1, FG_WIN_VISIBLE) == 30,
+           "明确切换立即退出，缺测保留，较弱证据按配置等待", NULL);
+  sf_check(fg_verified_switch(1,0,0,"com.chat.app","com.chat.app") &&
+           !fg_verified_switch(0,0,0,"com.chat.app","com.chat.app") &&
+           !fg_verified_switch(1,0,1,"com.chat.app","com.chat.app") &&
+           !fg_verified_switch(1,0,0,"com.chat.app","com.tencent.tmgp.cf"),
+           "只有经窗口枚举且与唯一 top-app 一致的非游戏提示才可复核退出", NULL);
+  sf_check(game_suspended(1,"game","game") && !game_suspended(0,"game","game") &&
+           !game_suspended(1,"game","app"), "熄屏旧游戏仅影响显示，不改亮屏游戏与满血应用", NULL);
+  w = sf_stream("Display: mDisplayId=0\nmCurrentFocus=Window{f u10a123 com.tencent.tmgp.cf:game/.Game}\n");
+  sf_check(w && !fg_from_stream_ex(w, fg, &ev) && is_game(fg) && ev == FG_WIN_DIRECT,
+           "应用分身与游戏进程后缀按完整基础包名匹配", NULL);
+  if (w) fclose(w);
+  w = sf_stream("Display: mDisplayId=0\nmCurrentFocus=Window{f u0 com.chat.app/.Float}\n"
+                "  * Task{a #12 type=standard A=10123:com.chat.app U=0 visible=true visibleRequested=true mode=freeform translucent=false}\n"
+                "  * Task{b #11 type=standard A=10104:com.tencent.tmgp.cf U=0 visible=false visibleRequested=false mode=fullscreen translucent=false}\n"
+                "  * Task{c #10 type=standard A=10104:com.tencent.tmgp.cf U=0 visible=true visibleRequested=true mode=pinned translucent=false}\n");
+  sf_check(w && !fg_from_stream_ex(w, fg, &ev) && !is_game(fg) && !fg_window_confirms_exit(ev, fg),
+           "画中画与历史任务不触发游戏；单独浮窗不是退出证据", NULL);
+  if (w) fclose(w);
+  char hint[320];
+  snprintf(hint, sizeof hint, "%s/fg_acc", dir);
+  if (write_text_file(hint, "com.tencent.tmgp.cf\nwindow\n")) return 2;
+  sf_check(fg_read_push(hint, fg, sizeof fg) == 1 && is_game(fg), "确认新版窗口提示来源", NULL);
+  if (write_text_file(hint, "com.tencent.tmgp.cf\n")) return 2;
+  sf_check(fg_read_push(hint, fg, sizeof fg) == 0 && is_game(fg), "兼容旧版单行提示但不赋予窗口证据", NULL);
+  unlink(hint);
+  char clamp_node[320], string_journal[320];
+  snprintf(clamp_node, sizeof clamp_node, "%s/cpu.uclamp.max", dir);
+  snprintf(string_journal, sizeof string_journal, "%s/string.saved", dir);
+  if (write_text_file(clamp_node, "80.00\n")) return 2;
+  sf_check(sched_str_write(string_journal, clamp_node, "50", 0) == 1,
+           "字符串节点写入前保存原值与请求", NULL);
+  if (write_text_file(clamp_node, "50.00\n")) return 2;
+  str_restore_all(string_journal, "test");
+  sf_check(read_num(clamp_node) == 80 && access(string_journal, F_OK), "归属比较识别 uclamp 的小数回读", NULL);
+  if (sched_str_write(string_journal, clamp_node, "50", 0) < 0 || write_text_file(clamp_node, "45.00\n")) return 2;
+  str_restore_all(string_journal, "test");
+  sf_check(read_num(clamp_node) == 45 && access(string_journal, F_OK), "交还不覆盖系统后来写入的 uclamp", NULL);
+  if (sched_str_write(string_journal, clamp_node, "30", 0) < 0 || unlink(clamp_node)) return 2;
+  str_restore_all(string_journal, "test");
+  sf_check(!access(string_journal, F_OK), "暂不可读时保留未完成的交还账本", NULL);
+  if (write_text_file(clamp_node, "30\n")) return 2;
+  str_restore_all(string_journal, "test");
+  sf_check(read_num(clamp_node) == 45 && access(string_journal, F_OK), "节点恢复后只还原仍属模块的限制", NULL);
+  unlink(clamp_node);
   long absent = 0;
   sf_check(game_grace_left(&absent, 10, 3, 0) < 0 && !absent &&
            game_grace_left(&absent, 20, 3, 1) == 3 && game_grace_left(&absent, 22, 3, 1) == 1 &&
            game_grace_left(&absent, 23, 3, 1) == 0, "只有已确认退出才启动宽限", NULL);
   g_npkg = 0;
+  snprintf(g_pkgs[0], PKG_LEN, "com.tencent.tmgp.cf"); g_npkg = 1;
+  w = sf_stream("Display: mDisplayId=0\nmCurrentFocus=Window{f u0 com.android.incallui/.Overlay}\n"
+                "mTopFullscreenOpaqueWindowState=Window{g u0 com.tencent.tmgp.cf/.Play}\n");
+  sf_check(w && !fg_from_stream_ex(w, fg, &ev) && ev == FG_WIN_VISIBLE && is_game(fg),
+           "通话浮层误焦点不盖掉真实白名单游戏", NULL);
+  if (w) fclose(w);
+  g_npkg = 0;
+  sf_check(bo_cpu_id(CPUBASE "/cpu7/online") == 7 && bo_cpu_id(CPUBASE "/cpu6/online") == 6 &&
+           bo_cpu_id(CPUBASE "/cpufreq/policy6/scaling_max_freq") < 0,
+           "大核恢复按真实 cpuN 排序，不误拆父目录", NULL);
+  long msm_cur[MAX_CORES]; unsigned char msm_seen[MAX_CORES], msm_selected[MAX_CORES];
+  struct msm_entry msm_rows[MAX_CORES] = {{0}};
+  char msm_cmd[128];
+  msm_rows[0] = (struct msm_entry){ .before=2400000, .last=1800000, .previous=1800000, .owned=1 };
+  msm_rows[1] = (struct msm_entry){ .before=2400000, .last=1800000, .previous=1800000, .owned=1 };
+  msm_rows[3] = (struct msm_entry){ .before=2400000, .last=1800000, .previous=2400000,
+                                  .until=mono_ms()+CAP_SETTLE_MS, .owned=1 };
+  sf_check(!msm_parse_table("0:1800000 1:1500000 2:1600000 3:2400000", msm_cur, msm_seen) &&
+           msm_release_plan(msm_rows, msm_cur, msm_seen, msm_cmd, sizeof msm_cmd, msm_selected) == 1 &&
+           !strcmp(msm_cmd,"0:2400000") && !msm_rows[1].owned && msm_rows[3].owned,
+           "MSM 只撤仍属模块的 CPU，略过厂商改值、未触碰和待确认项", NULL);
+  char hand[384];
+  snprintf(hand, sizeof hand, "%s/handback-fake", dir);
+  if (write_text_file(hand, "900\n")) return 2;
+  struct cap_record hand_row = {.before=900,.previous=900,.wanted=500,.settle_until=mono_ms()+CAP_SETTLE_MS};
+  snprintf(hand_row.path, sizeof hand_row.path, "%s", hand);
+  if (cap_record_set(hand, &hand_row)) return 2;
+  snprintf(g_game, PKG_LEN, "com.tencent.tmgp.cf"); cfg.game_dnd = 0;
+  unlock_game();
+  sf_check(!reclaim_caps_allowed() && game_release_pending() && read_num(hand) == 900,
+           "真实游戏入口先冻结写入，延迟写入保持交还待确认", NULL);
+  if (write_num(hand, 500)) return 2;
+  g_game_release_next = 0; retry_game_release();
+  sf_check(!reclaim_caps_allowed() && !game_release_pending() && read_num(hand) == 900,
+           "交还重试确认撤帽，游戏仍禁止日用写入", NULL);
+  snprintf(g_state, sizeof g_state, "normal"); snprintf(g_reason, sizeof g_reason, "-");
+  g_game[0] = 0; unlink(hand);
+  char wf[320], extmax[320];
+  snprintf(wf, sizeof wf, "%s/rtg_boost_freq", dir);
+  snprintf(extmax, sizeof extmax, "%s/scaling_max_freq", dir);
+  if (write_text_file(wf, "1900000\n") || write_text_file(extmax, "1401600\n")) return 2;
+  walt_follow_node(wf, 1600000);
+  const struct cap_record *wr = cap_record_find(wf);
+  sf_check(wr && cap_restore_stage(wr) == 0 && read_num(wf) == 1600000,
+           "WALT 跟随写入有独立归属并排在上限前恢复", NULL);
+  snprintf(g_game, PKG_LEN, "com.netease.party");
+  unlock_game();
+  sf_check(read_num(wf) == 1900000 && !cap_record_find(wf) && !game_release_pending() &&
+           read_num(extmax) == 1401600, "进游戏撤自持 WALT，但已有的无归属 CPU 上限不抬高", NULL);
+  walt_follow_node(wf, 1600000);
+  if (write_num(wf, 1500000)) return 2;
+  cap_release_walt();
+  sf_check(read_num(wf) == 1500000 && !cap_record_find(wf), "厂商改写后的 WALT 节点不恢复旧值", NULL);
+  char extmin[320];
+  snprintf(extmin, sizeof extmin, "%s/scaling_min_freq", dir);
+  if (write_text_file(extmin, "1017600\n")) return 2;
+  if (cap_apply_tracked(extmax, 1401600, 1401600, 1209600, 1) != CAP_READY) return 2;
+  release_owned_caps(0);
+  sf_check(read_num(extmax) == 1401600 && !cap_record_find(extmax),
+           "与对照一致：自持 CPU 帽撤回写入前实值，而非硬件最高", NULL);
+  unlink(extmin);
+  snprintf(g_state, sizeof g_state, "normal"); snprintf(g_reason, sizeof g_reason, "-");
+  g_game[0] = 0; unlink(wf); unlink(extmax);
+  char tcp[320], tcp_ext[320], vm_node[320], rb[64];
+  snprintf(tcp, sizeof tcp, "%s/tcp_rmem", dir);
+  snprintf(tcp_ext, sizeof tcp_ext, "%s/tcp_wmem", dir);
+  snprintf(vm_node, sizeof vm_node, "%s/swappiness", dir);
+  if (write_text_file(tcp, "4096\t65536\t262144\n") || write_text_file(tcp_ext, "4096 32768 262144\n") ||
+      write_text_file(vm_node, "60\n")) return 2;
+  sf_check(system_tuning_allowed() && sched_str_write(SYS_TUNE_JOURNAL, tcp, "4096 87380 2097152", 0) == 1 &&
+           sched_str_write(SYS_TUNE_JOURNAL, tcp_ext, "4096 65536 2097152", 0) == 1 &&
+           sched_str_write(SYS_TUNE_JOURNAL, vm_node, "100", 0) == 1,
+           "日用内存和网络调优写前记录原值", NULL);
+  if (write_text_file(tcp, "4096\t87380\t2097152\n") || write_text_file(tcp_ext, "4096 65536 1048576\n") || unlink(vm_node)) return 2;
+  snprintf(g_game, PKG_LEN, "com.netease.party");
+  unlock_game();
+  sf_check(!system_tuning_allowed() && game_release_pending() && system_tuning_pending() &&
+           !sched_str_read(tcp, rb) && !strcmp(rb, "4096 65536 262144"),
+           "进游戏冻结系统调优，正确恢复制表符回读，缺失节点继续待确认", NULL);
+  sf_check(!sched_str_read(tcp_ext, rb) && !strcmp(rb, "4096 65536 1048576"), "游戏交还不覆盖厂商网络调优", NULL);
+  if (write_text_file(vm_node, "100\n")) return 2;
+  g_game_release_next = 0; retry_game_release();
+  sf_check(read_num(vm_node) == 60 && !game_release_pending() && !system_tuning_allowed(),
+           "系统参数恢复后才确认完整交权，游戏中仍禁止写入", NULL);
+  snprintf(g_state, sizeof g_state, "normal"); snprintf(g_reason, sizeof g_reason, "-");
+  g_game[0] = 0; unlink(tcp); unlink(tcp_ext); unlink(vm_node);
   sf_check(energy_demand(25, 45, 40, -1) == 45 && energy_demand(25, -1, 90, -1) == 60 &&
            energy_demand(-1, 90, 100, 0) == -1, "智能需求使用容量与峰值但不把缺测当空闲", NULL);
   sf_check(energy_sample_gap(1000, 9001) && energy_sample_gap(1000, 1000) &&
@@ -1613,15 +1788,16 @@ int sf_test_main(void) {
              "空 OPP 表返回 0", NULL);
   }
 
-  printf("\n== msm 还原串 ==\n");
+  printf("\n== msm 逐核还原 ==\n");
   {
-    snprintf(g_msm_orig, sizeof g_msm_orig, "0:1996800");
+    struct msm_entry rows[MAX_CORES] = {{0}};
+    long cur[MAX_CORES]; unsigned char seen[MAX_CORES], selected[MAX_CORES];
     char b[1024];
-    int ok = msm_build_restore(b, sizeof b);
-    sf_check(ok && strstr(b, "0:1996800") != NULL,
-             "原串里有的 CPU 用原值", b);
-    sf_check(strstr(b, "1:0") != NULL || !core_exists(1),
-             "原串里没有的 CPU 写 0 解除限制", b);
+    rows[0] = (struct msm_entry){ .before=1996800, .last=1600000, .previous=1600000, .owned=1 };
+    int ok = !msm_parse_table("0:1600000 1:1400000", cur, seen) &&
+             msm_release_plan(rows, cur, seen, b, sizeof b, selected) == 1;
+    sf_check(ok && !strcmp(b, "0:1996800") && !selected[1],
+             "只还原有归属的 CPU，不给无关 CPU 写 0", NULL);
   }
 
   printf("\n== 分档 assign_pct（真实 sysfs 形态的临时目录） ==\n");
