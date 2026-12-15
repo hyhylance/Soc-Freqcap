@@ -226,10 +226,17 @@ void publish_status(void) {
     long snap = cap_with_cat(p, p->cap);
     int category = !g_screen_off && !p->cap_explicit && p->cat_cap > 0 && snap == p->cat_cap;
     int lim = g_lim_target[i] > 0;
+    long cur_val = p->last_got;
+    int ui_pend = 0;
+    if (r && r->settle_until != 0) {
+      long live_cur = read_num(path);
+      if (live_cur > 0) cur_val = live_cur;
+      ui_pend = cur_val != r->wanted && mono_ms() >= r->settle_until - (CAP_SETTLE_MS / 2);
+    }
     n = ps_append(buf, sizeof buf, n, "cpu_cap%d=%d,%ld,%ld,%ld,%s,%d\n", i, p->tier,
                   category ? p->cap_cat_raw : p->cap_raw, lim ? g_lim_target[i] : snap,
-                  p->last_got, lim ? "aux" : p->cap_explicit ? "app" : category ? "category" : "base",
-                  r && r->settle_until != 0);
+                  cur_val, lim ? "aux" : p->cap_explicit ? "app" : category ? "category" : "base",
+                  ui_pend);
   }
   if (show_caps && g_gpu.ok) {
     long live_gpu = !g_screen_off ? gpu_cap_readback() : -1;

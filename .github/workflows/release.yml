@@ -186,7 +186,7 @@ jobs:
         run: |
           TAG="${GITHUB_REF_NAME}"
           if [[ "$GITHUB_REF" != refs/tags/* ]]; then
-            TAG="v2.6-beta6"
+            TAG="v2.6-beta7"
             git tag -f "$TAG"
             git push -f origin "$TAG"
           fi

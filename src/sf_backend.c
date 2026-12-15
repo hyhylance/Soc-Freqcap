@@ -530,6 +530,19 @@ static void msm_apply(struct policy *p, long want) {
   }
 }
 
+/* 巡检时对 msm_owned 账本做全局核销：外部或系统已接管改写的核心及时注销，避免长期挂账。 */
+void msm_ledger_reconcile(void) {
+  if (!g_msm_ok || !g_msm_max_path[0] || g_msm_ledger_bad || !msm_has_entries()) return;
+  char text[1024];
+  long cur[MAX_CORES];
+  unsigned char seen[MAX_CORES];
+  if (msm_read_table(text, cur, seen)) return;
+  struct msm_entry rows[MAX_CORES];
+  memcpy(rows, g_msm_entries, sizeof rows);
+  for (int c = 0; c < MAX_CORES; c++) if (seen[c]) msm_observe(&rows[c], cur[c]);
+  if (memcmp(rows, g_msm_entries, sizeof rows) != 0) msm_owned_save(rows);
+}
+
 int msm_seen_covers(const unsigned char *seen, const int *cpus, int nc) {
   if (!seen || !cpus || nc <= 0) return 0;
   for (int j = 0; j < nc; j++) {

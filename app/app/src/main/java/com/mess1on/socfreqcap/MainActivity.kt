@@ -351,7 +351,10 @@ class MainActivity : ComponentActivity() {
             .append("部分系统上，守护自己取到的前台包名是错的（例如一直报 com.android.incallui），")
             .append("结果游戏里也照常限频。开启后由系统把「当前窗口属于哪个应用」告诉本应用，")
             .append("再交给守护判断，不依赖 dumpsys。\n\n")
-            .append("只读包名，不读屏幕内容、文字或任何个人信息。")
+            .append("只读包名，不读屏幕内容、文字或任何个人信息。\n\n")
+            .append("提示（ColorOS / realmeUI / OxygenOS）：若开启后系统仍频繁回收无障碍服务，")
+            .append("建议在系统设置中将「Soc智能限频」设为「允许后台高耗电 / 完全允许后台行为」，")
+            .append("并在最近任务栏锁定卡片。")
         ui = ui.copy(
             dialog = DialogSpec(
                 "游戏识别", b.toString(),

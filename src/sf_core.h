@@ -50,7 +50,7 @@ int sf_test_pool_str(const uint8_t *p, size_t n, uint32_t idx, char *out, size_t
 #define SF_DATADIR "/data/adb/soc_freqcap"
 #endif
 #ifndef SF_VERSION
-#define SF_VERSION "2.6 Beta6"
+#define SF_VERSION "2.6 Beta7"
 #endif
 
 #define CPUFREQ "/sys/devices/system/cpu/cpufreq"
@@ -751,6 +751,7 @@ int msm_restore_all(int clean);
 int ppm_restore_all(int clean);
 void be_apply_max(struct policy *p, long want);
 void be_handback(void);
+void msm_ledger_reconcile(void);
 void be_restore_cleanup(void);
 void cap_backend_detect(void);
 void cap_backend_init(void);
@@ -873,7 +874,11 @@ int smart_tick_ex(int busy, int gpu, int temp, int screen_on,
 int smart_tick(int app_switch, int game_hint);
 int prime_cluster_busy(const int *sum, const int *cnt);
 int clusters_below_half(void);
+int sf_fps_app_eligible(const char *fg, int cat_idx, int cpu, int core_peak, int gpu);
 int sf_fps_eval(int fps_x10, long p95_us, int samples, int prev_jank_streak, int *out_jank_streak);
+int smart_prime_eval(int cur, int prime_busy, int core_peak,
+                     long now_ms, long *hold_until_ms,
+                     int *pend, int *pend_n);
 void fps_worker_stop(void);
 
 /* sf_fg exports */
@@ -896,6 +901,7 @@ int fg_valid_pkg(const char *p);
 int fg_blacklisted(const char *p);
 int fg_read_push(const char *path, char *out, size_t n);
 int fg_from_app(char *out, size_t n);
+void fg_on_screen_wake(void);
 const char *fg_pick_src(int acc_ok, const char *acc_pkg, const char *sys_pkg);
 int foreground_pkg_throttled_ex(char *out, int force);
 int foreground_pkg_throttled(char *out);

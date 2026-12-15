@@ -407,6 +407,7 @@ static int  g_fg_npid;
 static char g_fg_cache[PKG_LEN];
 static int  g_fg_cache_ok;
 static long g_fg_probed_at;
+static long g_fg_wake_grace_until;
 
 /* 纯函数：空格/换行分隔的 PID 列表 → 升序数组。返回个数。单测直接喂字符串。 */
 int parse_pid_list(char *b, long *out, int max) {
@@ -625,6 +626,31 @@ const char *fg_pick_src(int acc_ok, const char *acc_pkg, const char *sys_pkg) {
   return "sys";
 }
 
+/* 亮屏瞬间预热异步前台探测并开启 4 秒缓存宽限窗口，避免恢复第 1 拍 fg 闪回空值。 */
+void fg_on_screen_wake(void) {
+  g_fg_wake_grace_until = mono_ms() + 4000;
+#ifndef SF_TEST
+  pthread_mutex_lock(&g_fg_mu);
+  fg_ensure_worker();
+  if (g_fg_worker_on && !g_fg_inflight) {
+    g_fg_req_mask |= 1;
+    pthread_cond_signal(&g_fg_cond);
+  }
+  pthread_mutex_unlock(&g_fg_mu);
+#endif
+}
+
+static int fg_pending_cache_hit(char *out, int held, int fg_pending) {
+  if (held || !fg_pending || !g_fg_cache_ok || !g_fg_cache[0]) return 0;
+  long age = mono_sec() - g_fg_probed_at;
+  int in_age = g_fg_probed_at > 0 && age >= 0 && age < FG_FORCE_S;
+  int in_wake_grace = g_fg_wake_grace_until > 0 && mono_ms() < g_fg_wake_grace_until &&
+                      !is_game(g_fg_cache);
+  if (!in_age && !in_wake_grace) return 0;
+  snprintf(out, PKG_LEN, "%s", g_fg_cache);
+  return 1;
+}
+
 /* 带节流的前台探测。语义与 foreground_pkg 相同：0 = 拿到包名，-1 = 没拿到。 */
 int foreground_pkg_throttled_ex(char *out, int force) {
   g_ai_fg_evidence = AI_FG_UNKNOWN;
@@ -704,15 +730,10 @@ int foreground_pkg_throttled_ex(char *out, int force) {
         snprintf(g_fg_cache, sizeof g_fg_cache, "%s", out);
         g_fg_cache_ok = 1;
         g_fg_probed_at = mono_sec() ? mono_sec() : 1;
+        g_fg_wake_grace_until = 0;
         return 0;
       }
-      if (!held && fg_pending && g_fg_cache_ok && g_fg_cache[0]) {
-        long age = mono_sec() - g_fg_probed_at;
-        if (age >= 0 && age < FG_FORCE_S) {
-          snprintf(out, PKG_LEN, "%s", g_fg_cache);
-          return 0;
-        }
-      }
+      if (fg_pending_cache_hit(out, held, fg_pending)) return 0;
       if (held || g_fast_black || g_fast_ambig || (!fr && is_game(fast) && g_ai_fast_mixed)) return -1;
     }
     if (fr == 0 && fast[0]) {
@@ -772,9 +793,8 @@ int foreground_pkg_throttled_ex(char *out, int force) {
     g_fg_probed_at = now ? now : 1;
     snprintf(g_fg_cache, sizeof g_fg_cache, "%s", out);
     g_fg_cache_ok = 1;
-  } else if (fg_pending && !held && g_fg_cache_ok && g_fg_cache[0] &&
-             g_fg_probed_at > 0 && now - g_fg_probed_at < FG_FORCE_S) {
-    snprintf(out, PKG_LEN, "%s", g_fg_cache);
+    g_fg_wake_grace_until = 0;
+  } else if (fg_pending_cache_hit(out, held, fg_pending)) {
     return 0;
   } else if (!fg_pending) {
     g_fg_probed_at = now ? now : 1;

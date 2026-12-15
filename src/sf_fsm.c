@@ -848,6 +848,7 @@ int g_core_peak;   /* 本拍单核占用峰值（%），用于快速退出静置
 /* 超大核自己的有效档：跟 smart_target 用同一套迟滞，降档再经 2 拍确认防抖。 */
 int g_prime_state = -1;
 static int g_prime_pend = -1, g_prime_pend_n;
+static long g_prime_hold_until;
 /* 1 = 本圈 smart_tick 走切前台预热（亮屏 / cap→smart，不靠 fg_changed）。 */
 int g_smart_warmup;
 /* 1 = 本拍前台命中游戏名单（smart_tick 每拍刷新，FSM 用它直判 GAMING）。 */
@@ -912,6 +913,7 @@ void cpu_busy_invalidate(void) {
   g_prime_state = -1;
   g_prime_pend = -1;
   g_prime_pend_n = 0;
+  g_prime_hold_until = 0;
 }
 
 /* 有效档：仅 m!=1 且 tierkey==0（超大核）时按本簇占用向下钳。 */
@@ -935,6 +937,7 @@ void smart_reset_idle(void) {
   g_sm.fsm_pend_n = 0;
   g_prime_pend = -1;
   g_prime_pend_n = 0;
+  g_prime_hold_until = 0;
   g_sm.fsm_enter_tick = 0;
   g_sm.session_tick = 0;
   g_sm.wait = 0;
@@ -1197,6 +1200,47 @@ int smart_prime_confirm(int cur, int raw, int *pend, int *pend_n) {
   return raw;
 }
 
+#define SMART_PRIME_HOLD_MS 8000L
+
+/* 超大核状态评估：过滤小核单核尖峰导致的虚假解锁，并在升档/解锁后至少保持 8 秒再允许降档。 */
+int smart_prime_eval(int cur, int prime_busy, int core_peak,
+                     long now_ms, long *hold_until_ms,
+                     int *pend, int *pend_n) {
+  int prime_demand = (prime_busy >= 25) ||
+                     (core_peak >= 90 && (prime_busy < 0 || prime_busy >= 15));
+  if (prime_demand && core_peak >= 85) {
+    if (hold_until_ms) *hold_until_ms = now_ms + SMART_PRIME_HOLD_MS;
+    if (pend) *pend = -1;
+    if (pend_n) *pend_n = 0;
+    return -1;
+  }
+  int raw = smart_prime_state_step(cur, prime_busy);
+  if (raw >= 0 && cur >= 0 && raw > cur) {
+    if (hold_until_ms) *hold_until_ms = now_ms + SMART_PRIME_HOLD_MS;
+    if (pend) *pend = raw;
+    if (pend_n) *pend_n = 0;
+    return raw;
+  }
+  if (raw >= 0 && (cur < 0 || raw < cur) &&
+      hold_until_ms && *hold_until_ms > 0 && now_ms < *hold_until_ms) {
+    if (pend) *pend = -1;
+    if (pend_n) *pend_n = 0;
+    return cur;
+  }
+  int next = smart_prime_confirm(cur, raw, pend, pend_n);
+  if (next >= 0 && cur >= 0 && next < cur && hold_until_ms)
+    *hold_until_ms = 0;
+  return next;
+}
+
+/* 帧率闭环触发准入：排除视频、阅读、桌面与低负载静态页面。 */
+int sf_fps_app_eligible(const char *fg, int cat_idx, int cpu, int core_peak, int gpu) {
+  if (!fg || !fg[0]) return 0;
+  if (fg_blacklisted(fg) || fg_launcher(fg)) return 0;
+  if (cat_idx == CAT_VIDEO || cat_idx == CAT_READING) return 0;
+  return cpu >= 40 || core_peak >= 65 || gpu >= 35;
+}
+
 /* 这一档、这个 tier 的目标百分比（已按用户设的天花板夹过）。 */
 int smart_pct_of(int state, int ceil) {
   if (state < 0 || state >= SMART_STATE_COUNT) state = SMART_DEEP_IDLE;
@@ -1256,6 +1300,7 @@ static void smart_fsm_enter(int s, const char *why) {
   g_sm.fsm_pend_n = 0;
   g_prime_pend = -1;
   g_prime_pend_n = 0;
+  g_prime_hold_until = 0;
   g_sm.fsm_enter_tick = g_sm.tick;
   g_sm.wait = 0;
 }
@@ -1596,7 +1641,12 @@ int smart_tick(int app_switch, int game_hint) {
   }
   int preheat = app_switch && cfg.app_switch_tier > 0;
   int old_prime = g_prime_state;
-  if (preheat) g_prime_state = -1;
+  if (preheat) {
+    g_prime_state = -1;
+    g_prime_pend = -1;
+    g_prime_pend_n = 0;
+    g_prime_hold_until = now + SMART_PRIME_HOLD_MS;
+  }
 #ifdef SF_TEST
   if (g_test_busy != -2)
     return smart_tick_ex(g_test_busy, g_test_gpu, g_test_temp, g_test_screen,
@@ -1606,15 +1656,9 @@ int smart_tick(int app_switch, int game_hint) {
   int busy = cpu_busy_pct();
   int cpu = busy < 0 ? -1 : energy_demand(g_cpu_overall, g_cpu_weighted, g_core_peak, -1);
   if (busy >= 0 && !preheat) {
-    if (g_core_peak >= 85) {
-      g_prime_state = -1;
-      g_prime_pend = -1;
-      g_prime_pend_n = 0;
-    } else {
-      int raw_prime = smart_prime_state_step(g_prime_state, g_prime_busy);
-      g_prime_state = smart_prime_confirm(g_prime_state, raw_prime,
-                                          &g_prime_pend, &g_prime_pend_n);
-    }
+    g_prime_state = smart_prime_eval(g_prime_state, g_prime_busy, g_core_peak,
+                                     now, &g_prime_hold_until,
+                                     &g_prime_pend, &g_prime_pend_n);
   }
   int below = busy >= 0 && g_core_peak < 70 && g_sm.fsm >= SMART_MODERATE ? clusters_below_half() : 0;
   int junction = a.temp_m > 0 ? a.temp_m / 1000 : -1;
@@ -1641,7 +1685,7 @@ int smart_tick(int app_switch, int game_hint) {
   changed |= relief != g_energy_relief;
   g_energy_relief = relief;
 
-  /* 帧率闭环消费与触发：仅在非热非低电的亮屏普通态按需采样 */
+  /* 帧率闭环消费与触发：仅在非热非低电、非视频阅读桌面的亮屏普通态按需采样 */
   int fps_pkg_changed = strcmp(fps_pkg_seen, g_fg) != 0;
   if (fps_pkg_changed) {
     snprintf(fps_pkg_seen, sizeof fps_pkg_seen, "%s", g_fg);
@@ -1650,10 +1694,14 @@ int smart_tick(int app_switch, int game_hint) {
     g_fps_last_p95_ms = -1;
     if (g_fps_relief) { g_fps_relief = 0; changed = 1; }
   }
+  int fps_app_ok = !hot && !low && g_fg[0] && !fg_blacklisted(g_fg) &&
+                   !fg_launcher(g_fg) && g_cat_idx != CAT_VIDEO &&
+                   g_cat_idx != CAT_READING;
+  if (!fps_app_ok) fps_relief_until = 0;
 #ifndef SF_TEST
   static long fps_next_ms;
   static int fps_jank_streak;
-  if (fps_pkg_changed) fps_jank_streak = 0;
+  if (fps_pkg_changed || !fps_app_ok) fps_jank_streak = 0;
   if (cfg.fsm_fps_guard && !g_screen_off && !strcmp(g_state, "normal")) {
     int fdone = 0, fok = 0, fx10 = -1, fsamp = 0;
     long fp95 = -1;
@@ -1670,11 +1718,11 @@ int smart_tick(int app_switch, int game_hint) {
     }
     pthread_mutex_unlock(&g_fps_mu);
     if (fdone && fpkg[0] && !strcmp(fpkg, g_fg)) {
-      if (fok && fsamp >= 10) {
+      if (fok && fsamp >= 15) {
         g_fps_last_x10 = fx10;
         g_fps_last_p95_ms = (int)((fp95 + 500) / 1000);
         int ev = sf_fps_eval(fx10, fp95, fsamp, fps_jank_streak, &fps_jank_streak);
-        if (ev > 0 && !hot && !low) {
+        if (ev > 0 && fps_app_ok) {
           fps_relief_until = now + 12000;
           if (!g_fps_relief) {
             log("智能模式：帧率波动 %.1ffps (P95=%dms) → 临时放宽上限",
@@ -1688,8 +1736,8 @@ int smart_tick(int app_switch, int game_hint) {
         fps_next_ms = now + 45000;
       }
     }
-    if (!hot && !low && g_fg[0] && !fg_blacklisted(g_fg) &&
-        (cpu >= 25 || g_core_peak >= 45 || g_fsm_gpu >= 25) &&
+    if (fps_app_ok &&
+        sf_fps_app_eligible(g_fg, g_cat_idx, cpu, g_core_peak, g_fsm_gpu) &&
         now >= fps_next_ms && access(SF_MODDIR "/ktufps", X_OK) == 0) {
       long pid = fps_find_fg_pid(g_fg);
       if (pid > 1) {

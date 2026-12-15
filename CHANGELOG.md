@@ -1,3 +1,11 @@
+## V2.6 Beta7 ｜ versionCode 26007（智能调度稳态优化与系统限频可读性增强版）
+
+- **收敛 `FSM_FPS_GUARD` (`ktufps`) 误触发与 2 秒抖动**：新增 `sf_fps_app_eligible()`，过滤视频（`CAT_VIDEO`）、阅读（`CAT_READING`）、桌面及低负载静态页面；将触发阈值提高至 `cpu >= 40` / `core_peak >= 65` / `gpu >= 35` 且要求 `fsamp >= 15` 才采纳结果，并在高温/低电或退出适格场景时同步清零 `fps_relief_until` 与连击计数，消除 Douyin 等视频场景误拉天花板及 `0 ↔ 15` 震荡。
+- **消除 `policy6` 4 秒锯齿反复升降**：新增 `smart_prime_eval()`，仅当超大核簇自身 busy 达到门槛（`prime_busy >= 25`，或 `core_peak >= 90` 且 `prime_busy >= 15`/不可读）时才解锁 `-1`，并在预热、解锁或升档后强制保持 `8000ms` 窗口再允许降档确认，避免小核单核尖峰引发超大核频繁冲高回落。
+- **消除亮屏恢复首拍 `fg=-` 闪断并补充 ColorOS 无障碍保活提示**：新增 `fg_on_screen_wake()` 在 `leave_screen_off()` 瞬间预热异步前台探测并开启 4 秒非游戏缓存宽限；同时在原生 App「游戏识别」弹窗补充 ColorOS / realmeUI / OxygenOS 后台高耗电与卡片锁定说明。
+- **全局核销 `msm_performance` 过期账本并增强 WebUI 温控/系统压低可读性**：新增 `msm_ledger_reconcile()` 在巡检入口及时清理已被外部/系统接管的 `msm.owned.saved` 核心记录；WebUI 在正常读回值低于目标频点且已非待确认态时明确标注「系统/温控压更低」。
+- **抑制毫秒级写入瞬态 `· 等待确认` 闪烁**：`publish_status()` 在 `settle_until` 期间重读即时 `scaling_max_freq`，仅当过半稳定期仍未对齐目标时才向 UI 暴露 pending 状态。
+
 ## V2.6 Beta6 ｜ versionCode 26006（前后台稳态、首页零跳动与实机深修版）
 
 - **消除无障碍前台来源 `acc`/`sys` 震荡与空包名闪烁**：在 `src/sf_fg.c` 中新增 `fg_pick_src()` 与异步探测 pending 状态区分，当无障碍 `fg_acc` 与系统 `dumpsys window displays` 结果一致时保持 `fgsrc=acc`（不再因每两拍异步消费 `g_disp_done` 而来回覆盖为 `sys`）；非游戏退回态在后台异步探测飞行期间保留新鲜前台缓存，避免每 2 秒闪断成 `-` 并打断智能学习会话。

@@ -1182,6 +1182,7 @@ static int policy_track_offline(struct policy *p, long cur) {
 }
 
 void caps_patrol_v20(int force, unsigned ai_groups) {
+  msm_ledger_reconcile();
   for (int i = 0; i < g_npol; i++) {
     struct policy *p = &g_pol[i];
     int force_policy = force || ai_force_policy(ai_groups, p);
@@ -1263,6 +1264,7 @@ void caps_patrol_v20(int force, unsigned ai_groups) {
 }
 void caps_patrol_ex(int force, unsigned ai_groups) {
   if (cfg.strategy != 1) { caps_patrol_v20(force, ai_groups); return; }
+  msm_ledger_reconcile();
   /* 智能调度不叠加辅助调速器。 */
   for (int i = 0; i < g_npol; i++) {
     int force_policy = force || ai_force_policy(ai_groups, &g_pol[i]);
@@ -1759,6 +1761,7 @@ void leave_screen_off(void) {
   sup_cancel();
   g_soff_pkg[0] = 0;
   log("亮屏，恢复常态巡检");
+  fg_on_screen_wake();
   /* 熄屏期间平台下限/上限帽可能已经变了（充电满/温控回落），亮屏直接清零重探 */
   cpu_min_reset_backoff("亮屏");
   cap_vendor_reset("亮屏");
