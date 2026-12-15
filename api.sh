@@ -94,24 +94,26 @@ die() { echo "E/$1" >&2; exit "${2:-1}"; }
 # mkdir 是原子操作；kill -9 留下的锁由下一次调用按 pid 自动清理。
 WRITE_LOCK="$DATA/.api-write.lock"
 _API_LOCK_HELD=0
+_API_FLOCK_OPEN=0
 api_write_lock() {
   _lk=$WRITE_LOCK
-  _has_flock=0
+  _API_FLOCK_OPEN=0
   if command -v flock >/dev/null 2>&1; then
     _flk="$DATA/.api-write.flock"
-    if : >> "$_flk" 2>/dev/null && exec 9<>"$_flk" 2>/dev/null; then
+    if { : >> "$_flk"; } 2>/dev/null && [ -r "$_flk" ] && [ -w "$_flk" ]; then
+      exec 9<>"$_flk"
+      _API_FLOCK_OPEN=1
       _i=0
       while ! flock -n 9 2>/dev/null; do
-        [ "$_i" -ge 100 ] && { exec 9>&- 2>/dev/null || true; die "BUSY" 8; }
+        [ "$_i" -ge 100 ] && { exec 9>&-; _API_FLOCK_OPEN=0; die "BUSY" 8; }
         sleep 0.05 2>/dev/null || sleep 1
         _i=$((_i + 1))
       done
-      _has_flock=1
     fi
   fi
   _i=0
   while ! mkdir "$_lk" 2>/dev/null; do
-    if [ "$_has_flock" = "1" ] && [ "$_i" -lt 10 ]; then
+    if [ "$_API_FLOCK_OPEN" = "1" ] && [ "$_i" -lt 10 ]; then
       rm -rf "$_lk" 2>/dev/null
       _i=$((_i + 1))
       continue
@@ -122,7 +124,14 @@ api_write_lock() {
       ''|*[!0-9]*) ;;
       *) [ -d "/proc/$_lp" ] || { rm -rf "$_lk" 2>/dev/null; continue; } ;;
     esac
-    [ "$_i" -ge 100 ] && { flock -u 9 2>/dev/null || true; exec 9>&- 2>/dev/null || true; die "BUSY" 8; }
+    [ "$_i" -ge 100 ] && {
+      if [ "$_API_FLOCK_OPEN" = "1" ]; then
+        flock -u 9 2>/dev/null || true
+        exec 9>&-
+        _API_FLOCK_OPEN=0
+      fi
+      die "BUSY" 8
+    }
     sleep 0.05 2>/dev/null || sleep 1
     _i=$((_i + 1))
   done
@@ -139,8 +148,11 @@ api_write_unlock() {
   rm -f "$WRITE_LOCK/pid" 2>/dev/null
   rmdir "$WRITE_LOCK" 2>/dev/null
   _API_LOCK_HELD=0
-  flock -u 9 2>/dev/null || true
-  exec 9>&- 2>/dev/null || true
+  if [ "$_API_FLOCK_OPEN" = "1" ]; then
+    flock -u 9 2>/dev/null || true
+    exec 9>&-
+    _API_FLOCK_OPEN=0
+  fi
 }
 
 # 从 conf 里取一个键的值。只认整行 "KEY=" 开头的，
