@@ -1578,9 +1578,7 @@ void fps_worker_stop(void) {
 }
 
 int smart_tick(int app_switch, int game_hint) {
-  static long last_tick;
-  static long fps_next_ms, fps_relief_until;
-  static int fps_jank_streak;
+  static long last_tick, fps_relief_until;
   static char fps_pkg_seen[PKG_LEN];
   long now = mono_ms();
   if (!app_switch && !g_smart_warmup && last_tick && now - last_tick < 1200 &&
@@ -1644,15 +1642,18 @@ int smart_tick(int app_switch, int game_hint) {
   g_energy_relief = relief;
 
   /* 帧率闭环消费与触发：仅在非热非低电的亮屏普通态按需采样 */
-  if (strcmp(fps_pkg_seen, g_fg)) {
+  int fps_pkg_changed = strcmp(fps_pkg_seen, g_fg) != 0;
+  if (fps_pkg_changed) {
     snprintf(fps_pkg_seen, sizeof fps_pkg_seen, "%s", g_fg);
-    fps_jank_streak = 0;
     fps_relief_until = 0;
     g_fps_last_x10 = -1;
     g_fps_last_p95_ms = -1;
     if (g_fps_relief) { g_fps_relief = 0; changed = 1; }
   }
 #ifndef SF_TEST
+  static long fps_next_ms;
+  static int fps_jank_streak;
+  if (fps_pkg_changed) fps_jank_streak = 0;
   if (cfg.fsm_fps_guard && !g_screen_off && !strcmp(g_state, "normal")) {
     int fdone = 0, fok = 0, fx10 = -1, fsamp = 0;
     long fp95 = -1;
