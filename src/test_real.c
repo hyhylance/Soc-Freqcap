@@ -622,9 +622,9 @@ static void sf_test_smart_audit(void) {
     sf_check(grab_pkg("  mCurrentFocus=Window{a1b2c3 com.relaxed.app:remote/com.relaxed.app.Main}",
                       out) == 0 && !strcmp(out, "com.relaxed.app"),
              "无 u0 + :process 同时剥离", out);
-    sf_expect_pkg("游戏助手抢焦点：改看下面的游戏",
+    sf_expect_pkg("游戏助手抢焦点：改看下面主屏全屏游戏",
                   "  mCurrentFocus=Window{a u0 com.coloros.gamespace/com.coloros.gamespace.Main}\n"
-                  "  mFocusedApp=AppWindowToken{b u0 com.tencent.tmgp.sgame/com.tencent.tmgp.sgame.Main}\n",
+                  "  mTopFullscreenOpaqueWindowState=Window{b u0 com.tencent.tmgp.sgame/com.tencent.tmgp.sgame.Main}\n",
                   "com.tencent.tmgp.sgame");
     {
       int save_n = g_npkg;
@@ -632,13 +632,13 @@ static void sf_test_smart_audit(void) {
         snprintf(g_pkgs[save_n], PKG_LEN, "%s", "com.tencent.tmgp.sgame");
         g_npkg = save_n + 1;
       }
-      sf_expect_pkg("录屏软件帧率录制：主 display 是浮窗，第二 display 是游戏",
-                    "  mCurrentFocus=Window{a u0 com.omarea.vtools/com.omarea.vtools.Main}\n"
-                    "  mFocusedApp=AppWindowToken{b u0 com.omarea.vtools/com.omarea.vtools.Main}\n"
-                    "  mTopFullscreenOpaqueWindowState=Window{c u0 com.omarea.vtools/com.omarea.vtools.Main}\n"
-                    "  Display #1\n"
-                    "  mCurrentFocus=Window{d u0 com.tencent.tmgp.sgame/com.tencent.tmgp.sgame.Main}\n",
-                    "com.tencent.tmgp.sgame");
+      sf_expect_fail("录屏软件帧率录制：主 display 为辅助窗时不从第二 display 接管游戏",
+                     "  Display: mDisplayId=0\n"
+                     "  mCurrentFocus=Window{a u0 com.omarea.vtools/com.omarea.vtools.Main}\n"
+                     "  mFocusedApp=AppWindowToken{b u0 com.omarea.vtools/com.omarea.vtools.Main}\n"
+                     "  mTopFullscreenOpaqueWindowState=Window{c u0 com.omarea.vtools/com.omarea.vtools.Main}\n"
+                     "  Display #1\n"
+                     "  mCurrentFocus=Window{d u0 com.tencent.tmgp.sgame/com.tencent.tmgp.sgame.Main}\n");
       g_npkg = save_n;
     }
   }
@@ -648,8 +648,20 @@ static void sf_test_app_categories(void) {
   memset(g_pol, 0, sizeof g_pol);
   g_npol = 4;
   long hw[4] = {4000000, 3000000, 2000000, 1000000};
+  long mn[4] = {400000, 300000, 200000, 100000};
+  long opp[4] = {1600000, 1350000, 1000000, 550000};
+  char croot[140];
+  snprintf(croot, sizeof croot, "%s/sf_cat_pol", sf_test_tmp());
+  mkdir(croot, 0755);
   for (int i = 0; i < 4; i++) {
     snprintf(g_pol[i].name, sizeof g_pol[i].name, "policy%d", i * 2);
+    snprintf(g_pol[i].dir, sizeof g_pol[i].dir, "%s/policy%d", croot, i * 2);
+    mkdir(g_pol[i].dir, 0755);
+    char opath[200], obuf[96];
+    snprintf(opath, sizeof opath, "%s/scaling_available_frequencies", g_pol[i].dir);
+    snprintf(obuf, sizeof obuf, "%ld %ld %ld\n", mn[i], opp[i], hw[i]);
+    write_text_file(opath, obuf);
+    g_pol[i].hw_min = mn[i];
     g_pol[i].hw_max = hw[i];
     g_pol[i].vendor_max = hw[i];
     g_pol[i].tier = i;
@@ -686,6 +698,13 @@ static void sf_test_app_categories(void) {
   sf_check(g_cat_idx == -1 && g_pol[0].cat_cap == 0 &&
            g_pol[1].cat_cap == 0 && g_pol[2].cat_cap == 0 && g_pol[3].cat_cap == 0,
            "离开分类应用时清空四簇上限", NULL);
+  for (int i = 0; i < 4; i++) {
+    char opath[280];
+    snprintf(opath, sizeof opath, "%s/scaling_available_frequencies", g_pol[i].dir);
+    unlink(opath);
+    rmdir(g_pol[i].dir);
+  }
+  rmdir(croot);
 
   char uf[256], df[256];
   snprintf(uf, sizeof uf, "%s/soc_cat_user.conf", sf_test_tmp());
@@ -1382,30 +1401,41 @@ int sf_test_main(void) {
                 "  mFocusedApp=AppWindowToken{a1b2c3 u0 com.fallback.app/com.fallback.app.Main}",
                 "com.fallback.app");
 
-  sf_expect_pkg("双缺退回全屏窗口",
-                "  mCurrentFocus=null\n"
-                "  mTopFullscreenOpaqueWindowState=Window{9f2b1a u0 com.fullscreen.game/com.fullscreen.game.Main}",
-                "com.fullscreen.game");
+  {
+    int save_n = g_npkg;
+    const char *vis_games[5] = {
+      "com.fullscreen.game", "com.first.display", "com.below.game",
+      "com.real.game", "com.mt.game"
+    };
+    for (int gi = 0; gi < 5 && g_npkg < MAX_PKG; gi++)
+      snprintf(g_pkgs[g_npkg++], PKG_LEN, "%s", vis_games[gi]);
 
-  sf_expect_pkg("双屏取第一个全屏窗口",
-                "  mTopFullscreenOpaqueWindowState=Window{aaa u0 com.first.display/com.first.display.A}\n"
-                "  mTopFullscreenOpaqueWindowState=Window{bbb u0 com.second.display/com.second.display.A}",
-                "com.first.display");
+    sf_expect_pkg("双缺退回全屏窗口",
+                  "  mCurrentFocus=null\n"
+                  "  mTopFullscreenOpaqueWindowState=Window{9f2b1a u0 com.fullscreen.game/com.fullscreen.game.Main}",
+                  "com.fullscreen.game");
 
-  sf_expect_pkg("focus 无效时仍可退回全屏窗口",
-                "  mCurrentFocus=Window{a1b2c3 u0 StatusBarNoSlash}\n"
-                "  mTopFullscreenOpaqueWindowState=Window{9f2b1a u0 com.below.game/com.below.game.Main}",
-                "com.below.game");
+    sf_expect_pkg("双屏取第一个全屏窗口",
+                  "  mTopFullscreenOpaqueWindowState=Window{aaa u0 com.first.display/com.first.display.A}\n"
+                  "  mTopFullscreenOpaqueWindowState=Window{bbb u0 com.second.display/com.second.display.A}",
+                  "com.first.display");
 
-  sf_expect_pkg("浮窗遮挡时取下层窗口",
-                "  mCurrentFocus=Window{a1b2c3 u0 com.omarea.vtools/com.omarea.vtools.FloatWin}\n"
-                "  mTopFullscreenOpaqueWindowState=Window{9f2b1a u0 com.real.game/com.real.game.Main}",
-                "com.real.game");
+    sf_expect_pkg("focus 无效时仍可退回全屏窗口",
+                  "  mCurrentFocus=Window{a1b2c3 u0 StatusBarNoSlash}\n"
+                  "  mTopFullscreenOpaqueWindowState=Window{9f2b1a u0 com.below.game/com.below.game.Main}",
+                  "com.below.game");
 
-  sf_expect_pkg("MT 浮窗遮挡时取下层窗口",
-                "  mCurrentFocus=Window{a1b2c3 u0 bin.mt.plus/bin.mt.plus.FloatWin}\n"
-                "  mTopFullscreenOpaqueWindowState=Window{9f2b1a u0 com.mt.game/com.mt.game.Main}",
-                "com.mt.game");
+    sf_expect_pkg("浮窗遮挡时取下层窗口",
+                  "  mCurrentFocus=Window{a1b2c3 u0 com.omarea.vtools/com.omarea.vtools.FloatWin}\n"
+                  "  mTopFullscreenOpaqueWindowState=Window{9f2b1a u0 com.real.game/com.real.game.Main}",
+                  "com.real.game");
+
+    sf_expect_pkg("MT 浮窗遮挡时取下层窗口",
+                  "  mCurrentFocus=Window{a1b2c3 u0 bin.mt.plus/bin.mt.plus.FloatWin}\n"
+                  "  mTopFullscreenOpaqueWindowState=Window{9f2b1a u0 com.mt.game/com.mt.game.Main}",
+                  "com.mt.game");
+    g_npkg = save_n;
+  }
 
   {
     int save_n = g_npkg;
@@ -1414,8 +1444,10 @@ int sf_test_main(void) {
       g_npkg = save_n + 1;
     }
     sf_expect_pkg("小窗抢焦点但全屏游戏仍在",
+                  "  Display: mDisplayId=0\n"
                   "  mCurrentFocus=Window{a1b2c3 u0 com.tencent.mm/com.tencent.mm.ui.LauncherUI}\n"
-                  "  mTopFullscreenOpaqueWindowState=Window{9f2b1a u0 com.tencent.tmgp.sgame/com.tencent.tmgp.sgame.Main}",
+                  "  * Task{a #12 type=standard A=10123:com.tencent.mm U=0 visible=true visibleRequested=true mode=freeform translucent=false}\n"
+                  "  * Task{b #11 type=standard A=10104:com.tencent.tmgp.sgame U=0 visible=true visibleRequested=true mode=fullscreen translucent=false}",
                   "com.tencent.tmgp.sgame");
     g_npkg = save_n;
   }
@@ -1889,9 +1921,11 @@ int sf_test_main(void) {
       sf_check(tp[NF - 1].pct == 20, "最低档拿 20%", NULL);
 
       int within = 1;
-      for (int i = 0; i < NF; i++)
-        if (tp[i].cap > tp[i].hw_max * tp[i].pct / 100) within = 0;
-      sf_check(within, "封顶值不超过意图百分比", NULL);
+      for (int i = 0; i < NF; i++) {
+        long expect = cap_floor_apply(&tp[i], snap_freq_near(&tp[i], tp[i].hw_max * tp[i].pct / 100));
+        if (tp[i].cap != expect || tp[i].cap > tp[i].hw_max) within = 0;
+      }
+      sf_check(within, "日用预设吸附到最近真实频点且不越硬件上限", NULL);
 
       int nonzero = 1;
       for (int i = 0; i < NF; i++)
@@ -2256,15 +2290,26 @@ int sf_test_main(void) {
      * 巡检的判断是 cur<=cap 就跳过，cap 没重算就永远停在旧值。 */
     struct policy tp[2];
     memset(tp, 0, sizeof tp);
-    snprintf(tp[0].dir, sizeof tp[0].dir, "%s/sf_nodir", sf_test_tmp());
-    tp[0].hw_max = 3000000; tp[0].pol_no = 0; tp[0].tier = 0;
-    tp[1].hw_max = 2000000; tp[1].pol_no = 1; tp[1].tier = 3;
+    char sroot[140], sp0[200], sp1[200];
+    snprintf(sroot, sizeof sroot, "%s/sf_setcaps", sf_test_tmp());
+    mkdir(sroot, 0755);
+    snprintf(tp[0].dir, sizeof tp[0].dir, "%s/policy0", sroot);
+    snprintf(tp[1].dir, sizeof tp[1].dir, "%s/policy1", sroot);
+    mkdir(tp[0].dir, 0755);
+    mkdir(tp[1].dir, 0755);
+    snprintf(sp0, sizeof sp0, "%s/scaling_available_frequencies", tp[0].dir);
+    snprintf(sp1, sizeof sp1, "%s/scaling_available_frequencies", tp[1].dir);
+    write_text_file(sp0, "30000 600000 1200000 1950000 2100000 2400000 3000000\n");
+    write_text_file(sp1, "20000 400000 800000 1300000 1400000 1600000 2000000\n");
+    tp[0].hw_min = 30000; tp[0].hw_max = 3000000; tp[0].pol_no = 0; tp[0].tier = 0;
+    tp[1].hw_min = 20000; tp[1].hw_max = 2000000; tp[1].pol_no = 1; tp[1].tier = 3;
     struct policy save[MAX_POLICY];
     int save_n = g_npol;
     memcpy(save, g_pol, sizeof g_pol);
     memcpy(g_pol, tp, sizeof tp);
     g_npol = 2;
-    int save_big = cfg.pct[0], save_lit = cfg.pct[3];
+    int save_big = cfg.pct[0], save_lit = cfg.pct[3], save_st = cfg.strategy;
+    cfg.strategy = 0;
     cfg.pct[0] = 65; cfg.pct[3] = 65;
 
     set_caps(0, "test");
@@ -2279,17 +2324,21 @@ int sf_test_main(void) {
     set_caps(80, "test");
     sf_check(g_pol[0].pct == 80 && g_pol[1].pct == 80,
              "数字档是四簇统一（不是只动超大核）", NULL);
-    /* snap 只会往下吸附，任何情况下都不得超过意图值 */
+    /* 专属目标有真实频点表时向下吸附且不超过意图百分比 */
     int within = 1;
     for (int p = 1; p <= 100; p++) {
       set_caps(p, "test");
       for (int i = 0; i < g_npol; i++)
-        if (g_pol[i].cap > g_pol[i].hw_max * p / 100) within = 0;
+        if (g_pol[i].cap <= 0 || g_pol[i].cap > g_pol[i].hw_max * p / 100) within = 0;
     }
     sf_check(within, "任意档位下封顶都不越过设定百分比", NULL);
 
+    unlink(sp0); unlink(sp1);
+    rmdir(tp[0].dir); rmdir(tp[1].dir);
+    rmdir(sroot);
     memcpy(g_pol, save, sizeof g_pol);
     g_npol = save_n;
+    cfg.strategy = save_st;
     cfg.pct[0] = save_big; cfg.pct[3] = save_lit;
   }
 

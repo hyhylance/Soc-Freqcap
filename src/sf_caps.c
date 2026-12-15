@@ -1164,6 +1164,23 @@ static int ai_force_policy(unsigned groups, const struct policy *p) {
   return (groups & ((p->tier & 3) == 0 ? 1u : 2u)) != 0;
 }
 
+/* Track hotplug offline transitions uniformly for fixed and smart patrol. */
+static int policy_track_offline(struct policy *p, long cur) {
+  if (cur < 0) {
+    /* 核心全离线时 policy 节点会读不到：静默跳过，回来那拍自动重压。 */
+    if (!p->offline) {
+      p->offline = 1;
+      log("  %-8s 节点暂不可读（核心离线/热插拔），暂停写入", p->name);
+    }
+    return 1;
+  }
+  if (p->offline) {
+    p->offline = 0;
+    log("  %-8s 已恢复，重新压回封顶", p->name);
+  }
+  return 0;
+}
+
 void caps_patrol_v20(int force, unsigned ai_groups) {
   for (int i = 0; i < g_npol; i++) {
     struct policy *p = &g_pol[i];
@@ -1178,7 +1195,9 @@ void caps_patrol_v20(int force, unsigned ai_groups) {
     p->cap_last_target = want;
     p->cap_check_at = now + 5000;
     long cur = read_num(path);
-    if (cpu_cap_sync(p, path, cur) != CAP_READY || cur <= 0 || now < p->cap_yield_until) continue;
+    if (cpu_cap_sync(p, path, cur) != CAP_READY) continue;
+    if (policy_track_offline(p, cur)) continue;
+    if (cur <= 0 || now < p->cap_yield_until) continue;
     if (g_lim_target[i] && !limiter_active()) {
       limiter_restore_policy(i, path, cur);
       continue;
@@ -1254,18 +1273,7 @@ void caps_patrol_ex(int force, unsigned ai_groups) {
       if (cpu_cap_sync(&g_pol[i], path, cur) != CAP_READY) continue;
       if (!cpu_cap_owned(&g_pol[i], cur)) vendor_max_observe(&g_pol[i], cur);
     }
-    if (cur < 0) {
-      /* 核心全离线时 policy 节点会读不到：静默跳过，回来那拍自动重压。 */
-      if (!g_pol[i].offline) {
-        g_pol[i].offline = 1;
-        log("  %-8s 节点暂不可读（核心离线/热插拔），暂停写入", g_pol[i].name);
-      }
-      continue;
-    }
-    if (g_pol[i].offline) {
-      g_pol[i].offline = 0;
-      log("  %-8s 已恢复，重新压回封顶", g_pol[i].name);
-    }
+    if (policy_track_offline(&g_pol[i], cur)) continue;
     long want = cap_with_cat(&g_pol[i], g_pol[i].cap);
     long now = mono_sec();
     int retest = 0;
