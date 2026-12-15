@@ -47,7 +47,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ripgrep zlib1g-dev
-          npm install --no-save --prefix /tmp/jsdom_dir jsdom
+          npm install --no-save --prefix /tmp/jsdom_dir "jsdom@^25.0.0"
 
       - name: Locate Android SDK & NDK
         id: sdk
