@@ -96,15 +96,33 @@ WRITE_LOCK="$DATA/.api-write.lock"
 _API_LOCK_HELD=0
 api_write_lock() {
   _lk=$WRITE_LOCK
+  _has_flock=0
+  if command -v flock >/dev/null 2>&1; then
+    _flk="$DATA/.api-write.flock"
+    if : >> "$_flk" 2>/dev/null && exec 9<>"$_flk" 2>/dev/null; then
+      _i=0
+      while ! flock -n 9 2>/dev/null; do
+        [ "$_i" -ge 100 ] && { exec 9>&- 2>/dev/null || true; die "BUSY" 8; }
+        sleep 0.05 2>/dev/null || sleep 1
+        _i=$((_i + 1))
+      done
+      _has_flock=1
+    fi
+  fi
   _i=0
   while ! mkdir "$_lk" 2>/dev/null; do
+    if [ "$_has_flock" = "1" ] && [ "$_i" -lt 10 ]; then
+      rm -rf "$_lk" 2>/dev/null
+      _i=$((_i + 1))
+      continue
+    fi
     _lp=""
-    [ -r "$_lk/pid" ] && read -r _lp < "$_lk/pid" 2>/dev/null
+    [ -r "$_lk/pid" ] && { read -r _lp < "$_lk/pid"; } 2>/dev/null || true
     case "$_lp" in
       ''|*[!0-9]*) ;;
       *) [ -d "/proc/$_lp" ] || { rm -rf "$_lk" 2>/dev/null; continue; } ;;
     esac
-    [ "$_i" -ge 100 ] && die "BUSY" 8
+    [ "$_i" -ge 100 ] && { flock -u 9 2>/dev/null || true; exec 9>&- 2>/dev/null || true; die "BUSY" 8; }
     sleep 0.05 2>/dev/null || sleep 1
     _i=$((_i + 1))
   done
@@ -121,6 +139,8 @@ api_write_unlock() {
   rm -f "$WRITE_LOCK/pid" 2>/dev/null
   rmdir "$WRITE_LOCK" 2>/dev/null
   _API_LOCK_HELD=0
+  flock -u 9 2>/dev/null || true
+  exec 9>&- 2>/dev/null || true
 }
 
 # 从 conf 里取一个键的值。只认整行 "KEY=" 开头的，
@@ -1771,9 +1791,9 @@ _ds_start() {
   mkdir -p "$RUN" 2>/dev/null
   rm -f "$DS_PID" 2>/dev/null
   if command -v setsid >/dev/null 2>&1; then
-    setsid sh "$DS_SH" >/dev/null 2>&1 < /dev/null &
+    setsid sh "$DS_SH" >/dev/null 2>&1 < /dev/null 9>&- &
   else
-    nohup sh "$DS_SH" >/dev/null 2>&1 < /dev/null &
+    nohup sh "$DS_SH" >/dev/null 2>&1 < /dev/null 9>&- &
   fi
   # 等它写出 pid：页面紧接着就会读 alive，差这一下会显示成"守护没在跑"。
   _i=0
@@ -1997,9 +2017,9 @@ start_daemon() {
     touch "$PAUSE" 2>/dev/null || return 1
     "$BIN" stop >/dev/null 2>&1 && daemon_is 0 || return 1
     rm -f "$PAUSE" 2>/dev/null || return 1
-    (exec nohup "$BIN" start >/dev/null 2>&1 </dev/null) &
+    (exec nohup "$BIN" start >/dev/null 2>&1 </dev/null 9>&-) &
   else
-    "$BIN" restart >/dev/null 2>&1 || return 1
+    "$BIN" restart >/dev/null 2>&1 9>&- || return 1
   fi
   wait_for_daemon 1
 }

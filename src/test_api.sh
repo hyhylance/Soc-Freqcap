@@ -115,15 +115,17 @@ reject conf_set_many CPU_PCT_BIG=999
 
 # 跨进程写锁：两个 root 调用同时改不同键，后完成的 rename 不能吞掉前者。
 for _i in 1 2 3 4 5; do
-  ( A conf_set CPU_PCT_BIG "$((61 + _i))" >/dev/null 2>&1 ) &
+  ( A conf_set CPU_PCT_BIG "$((61 + _i))" >"$TMP/p1.out" 2>&1; echo $? >"$TMP/p1.rc" ) &
   _p1=$!
-  ( A conf_set GPU_PCT "$((62 + _i))" >/dev/null 2>&1 ) &
+  ( A conf_set GPU_PCT "$((62 + _i))" >"$TMP/p2.out" 2>&1; echo $? >"$TMP/p2.rc" ) &
   _p2=$!
   wait "$_p1" "$_p2" 2>/dev/null
   _rg=$(sed -n 's/^CPU_PCT_BIG=//p' socfreq.conf)
   _ry=$(sed -n 's/^GPU_PCT=//p' socfreq.conf)
-  [ "$_rg" = "$((61 + _i))" ] && [ "$_ry" = "$((62 + _i))" ] || \
+  [ "$_rg" = "$((61 + _i))" ] && [ "$_ry" = "$((62 + _i))" ] || {
+    echo "  DEBUG iter=$_i p1_rc=$(cat "$TMP/p1.rc" 2>/dev/null) p1_out=$(cat "$TMP/p1.out" 2>/dev/null) p2_rc=$(cat "$TMP/p2.rc" 2>/dev/null) p2_out=$(cat "$TMP/p2.out" 2>/dev/null)" >&2
     break
+  }
 done
 ok "$_rg" "$((61 + _i))" "并发写入：CPU 封顶值没有被另一进程覆盖"
 ok "$_ry" "$((62 + _i))" "并发写入：GPU 封顶值没有被另一进程覆盖"
