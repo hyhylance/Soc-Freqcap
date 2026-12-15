@@ -567,6 +567,29 @@ ok "$(awk '/^ds_main\(\)/,/^}/' "$MOD/scripts/deep_sleep.sh" | grep -c '^    ds_
    "ds_main 启动段里确实调了 ds_log_trim"
 : > "$LOG"
 
+echo "== 主守护状态协同（ds_daemon_hint_read）=="
+DS_HINT_TARGET="$TMP/hint_target"
+DS_HINT_LINK="$TMP/hint_link"
+printf 'pid=%s\nscreen=off\ngame_pkg=com.test.game\nfg=com.test.game\n' "$$" > "$DS_HINT_TARGET"
+ln -sf "$DS_HINT_TARGET" "$DS_HINT_LINK" 2>/dev/null || cp "$DS_HINT_TARGET" "$DS_HINT_LINK"
+_dh_fresh=0 _dh_screen="" _dh_chg="" _dh_pid="" _dh_game="" _dh_fg=""
+DS_STATUS="$DS_HINT_LINK" ds_daemon_hint_read
+ok "$_dh_fresh/$_dh_screen/$_dh_game" "1/off/com.test.game" "存活 pid 与新鲜 status 给出可信协同状态"
+ok "$(DS_STATUS="$DS_HINT_LINK" ds_game_active && echo y || echo n)" "y" "纯 shell 状态解析命中前台游戏"
+: > "$STATE/calls"
+ds_scr_ok=1
+ds_scr_hold=0
+ds_scr_checked=$(( $(now) - 100 ))
+bl 0
+DS_STATUS="$DS_HINT_LINK" ds_screen_on
+ok "$?" "1" "节点=灭且主守护新鲜提示 screen=off：100 秒内仍判熄屏"
+ok "$(grep -c '^power$' "$STATE/calls" 2>/dev/null)" "0" "协同有效期内跳过多余 dumpsys power"
+printf 'pid=999999\nscreen=off\n' > "$DS_HINT_TARGET"
+_dh_fresh=0
+DS_STATUS="$DS_HINT_LINK" ds_daemon_hint_read
+ok "$_dh_fresh" "0" "pid 不存在时自动失效，不信任过期状态文件"
+rm -f "$DS_HINT_LINK" "$DS_HINT_TARGET"
+
 echo
 if [ "$fail" -eq 0 ]; then echo "全部通过 ($pass)"; else echo "$fail 项失败 / $pass 项通过"; fi
 exit "$fail"

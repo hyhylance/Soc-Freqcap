@@ -1,10 +1,28 @@
 /* msm_performance accepts a subset of cpu:value pairs and changes only those CPUs. */
+#ifndef SF_MSM_OWNED_H
+#define SF_MSM_OWNED_H
 #define MSM_OWNED TMP_RUN "/msm.owned.saved"
 struct msm_entry { long before, last, previous, until; int owned; };
-static struct msm_entry g_msm_entries[MAX_CORES];
-static int g_msm_ledger_bad;
+extern struct msm_entry g_msm_entries[MAX_CORES];
+extern int g_msm_ledger_bad;
 
-static int msm_parse_table(const char *text, long *value, unsigned char *seen) {
+int msm_parse_table(const char *text, long *value, unsigned char *seen);
+int msm_append(char *out, size_t cap, size_t *len, int cpu, long val);
+int msm_has_entries(void);
+int msm_owned_save(const struct msm_entry *entries);
+void msm_owned_load(void);
+void msm_observe(struct msm_entry *e, long cur);
+int msm_release_plan(struct msm_entry *rows, const long *cur, const unsigned char *seen,
+                     char *payload, size_t size, unsigned char *selected);
+int msm_read_table(char *text, long *value, unsigned char *seen);
+int msm_owned_release(void);
+#endif
+
+#ifdef SF_IMPL_MSM
+struct msm_entry g_msm_entries[MAX_CORES];
+int g_msm_ledger_bad;
+
+int msm_parse_table(const char *text, long *value, unsigned char *seen) {
   char copy[1024];
   if (strlen(text) >= sizeof copy) return -1;
   memcpy(copy, text, strlen(text) + 1);
@@ -22,20 +40,20 @@ static int msm_parse_table(const char *text, long *value, unsigned char *seen) {
   return n ? 0 : -1;
 }
 
-static int msm_append(char *out, size_t cap, size_t *len, int cpu, long val) {
+int msm_append(char *out, size_t cap, size_t *len, int cpu, long val) {
   int n = snprintf(out + *len, cap - *len, "%s%d:%ld", *len ? " " : "", cpu, val);
   if (n <= 0 || (size_t)n >= cap - *len) return -1;
   *len += (size_t)n;
   return 0;
 }
 
-static int msm_has_entries(void) {
+int msm_has_entries(void) {
   if (g_msm_ledger_bad) return 1;
   for (int c = 0; c < MAX_CORES; c++) if (g_msm_entries[c].owned) return 1;
   return 0;
 }
 
-static int msm_owned_save(const struct msm_entry *entries) {
+int msm_owned_save(const struct msm_entry *entries) {
   char out[MAX_CORES * 96];
   size_t len = 0;
   for (int c = 0; c < MAX_CORES; c++) if (entries[c].owned) {
@@ -53,7 +71,7 @@ static int msm_owned_save(const struct msm_entry *entries) {
   return 0;
 }
 
-static void msm_owned_load(void) {
+void msm_owned_load(void) {
   FILE *f = fopen(MSM_OWNED, "r");
   if (!f) { if (errno != ENOENT) g_msm_ledger_bad = 1; return; }
   char line[128];
@@ -72,7 +90,7 @@ static void msm_owned_load(void) {
 }
 
 /* Resolve requests independently. An unavailable CPU is not proof of ownership loss. */
-static void msm_observe(struct msm_entry *e, long cur) {
+void msm_observe(struct msm_entry *e, long cur) {
   if (!e->owned) return;
   if (cur == e->last) { e->until = 0; e->previous = cur; }
   else if (e->until && cur == e->previous) {
@@ -83,7 +101,7 @@ static void msm_observe(struct msm_entry *e, long cur) {
 }
 
 /* Pure selection: never include untouched CPUs or external changes in the command. */
-static int msm_release_plan(struct msm_entry *rows, const long *cur, const unsigned char *seen,
+int msm_release_plan(struct msm_entry *rows, const long *cur, const unsigned char *seen,
                             char *payload, size_t size, unsigned char *selected) {
   size_t n = 0;
   payload[0] = 0;
@@ -97,11 +115,11 @@ static int msm_release_plan(struct msm_entry *rows, const long *cur, const unsig
   return n != 0;
 }
 
-static int msm_read_table(char *text, long *value, unsigned char *seen) {
+int msm_read_table(char *text, long *value, unsigned char *seen) {
   return read_file(g_msm_max_path, text, 1024) || msm_parse_table(text, value, seen) ? -1 : 0;
 }
 
-static int msm_owned_release(void) {
+int msm_owned_release(void) {
   if (!msm_has_entries()) return 0;
   if (g_msm_ledger_bad) return -1;
   char text[1024], payload[1024];
@@ -123,3 +141,4 @@ static int msm_owned_release(void) {
   if (msm_owned_save(rows)) return -1;
   return msm_has_entries() ? -1 : 0;
 }
+#endif

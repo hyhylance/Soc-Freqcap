@@ -1,9 +1,12 @@
 /* 日用调速预设：只根据实际 governor 和频率域计算，不依赖外部芯片表。 */
+#ifndef SF_KTUNE_PLAN_H
+#define SF_KTUNE_PLAN_H
+
 #define KT_PATH_LEN 320
 #define KT_RETRY_SEC 30
 
 enum kt_param { KT_UP, KT_DOWN, KT_HS, KT_COUNT };
-static const char *const kt_params[KT_COUNT] = {"up_rate_limit_us", "down_rate_limit_us", "hispeed_load"};
+extern const char *const kt_params[KT_COUNT];
 struct kt_node {
   char path[KT_PATH_LEN];
   dev_t dev;
@@ -21,30 +24,30 @@ struct kt_plan {
   int n, supported;
 };
 
-static int kt_mode(long value) {
+static inline int kt_mode(long value) {
   if (value == 3) return 3;       /* 自定义：参数由 KT_* 覆盖 */
   return value >= 0 && value <= 2 ? (int)value : 0;
 }
 
-static long kt_num(const char *s, long hi) {
+static inline long kt_num(const char *s, long hi) {
   if (!*s || strspn(s, "0123456789") != strlen(s)) return -1;
   errno = 0;
   long n = strtol(s, NULL, 10);
   return errno || n > hi ? -1 : n;
 }
 
-static long kt_read(const char *path) {
+static inline long kt_read(const char *path) {
   char b[64];
   return read_file(path, b, sizeof b) ? -1 : kt_num(b, 0x7fffffffL);
 }
 
-static int kt_allowed_gov(const char *name) {
+static inline int kt_allowed_gov(const char *name) {
   return !strcmp(name, "walt") || !strcmp(name, "schedutil") || !strcmp(name, "sugov_ext");
 }
 
 /* 明确的省电/均衡预设（不依赖当前值）：
    均衡 500µs 全档；省电 超大 1000 / 大 1250 / 中 1500 / 小 1500；降频一律 0。 */
-static long ktune_preset_rate(int style, int tier, int param, long current) {
+static inline long ktune_preset_rate(int style, int tier, int param, long current) {
   if (style != 1 && style != 2) return current;
   if (param == KT_HS) return style == 2 ? 95 : 90;
   if (param == KT_DOWN) return 0;
@@ -53,7 +56,7 @@ static long ktune_preset_rate(int style, int tier, int param, long current) {
   return sav_up[tier & 3];
 }
 
-static long ktune_requested(int style, int tier, int rank, int param, long current) {
+static inline long ktune_requested(int style, int tier, int rank, int param, long current) {
   if (!style) return current;
   if (param == KT_HS && cfg.kt_hispeed >= 0) return cfg.kt_hispeed;
   if (style == 3 && param != KT_HS) {
@@ -63,7 +66,7 @@ static long ktune_requested(int style, int tier, int rank, int param, long curre
   return ktune_preset_rate(style == 3 ? 1 : style, tier, param, current);
 }
 
-static int kt_find_param(const char *root, const struct policy *p, const char *gov,
+static inline int kt_find_param(const char *root, const struct policy *p, const char *gov,
                          const char *name, char path[KT_PATH_LEN], int *global) {
   struct stat st;
   *global = 0;
@@ -77,7 +80,7 @@ static int kt_find_param(const char *root, const struct policy *p, const char *g
   return 1;
 }
 
-static long kt_original(const char *journal, const char *path, long live) {
+static inline long kt_original(const char *journal, const char *path, long live) {
   FILE *f = journal ? fopen(journal, "r") : NULL;
   if (!f) return live;
   char line[400], node[KT_PATH_LEN];
@@ -93,7 +96,7 @@ static long kt_original(const char *journal, const char *path, long live) {
   return live;
 }
 
-static void kt_build_plan(struct kt_plan *plan, const struct policy *pol, int n,
+static inline void kt_build_plan(struct kt_plan *plan, const struct policy *pol, int n,
                           const char *root, int style, const char *journal) {
   memset(plan, 0, sizeof *plan);
   long ladder[MAX_POLICY];
@@ -152,3 +155,4 @@ static void kt_build_plan(struct kt_plan *plan, const struct policy *pol, int n,
     else node->want = node->base;
   }
 }
+#endif

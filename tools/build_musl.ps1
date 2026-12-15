@@ -97,6 +97,14 @@ if(-not $cc){ Fail '找不到 NDK 的 clang.exe' }
 $moduleDir = Split-Path $PSScriptRoot -Parent
 $sources = @(
   (Join-Path $moduleDir 'src\socfreqd.c'),
+  (Join-Path $moduleDir 'src\sf_sys.c'),
+  (Join-Path $moduleDir 'src\sf_journal.c'),
+  (Join-Path $moduleDir 'src\sf_backend.c'),
+  (Join-Path $moduleDir 'src\sf_gpu.c'),
+  (Join-Path $moduleDir 'src\sf_fsm.c'),
+  (Join-Path $moduleDir 'src\sf_fg.c'),
+  (Join-Path $moduleDir 'src\sf_caps.c'),
+  (Join-Path $moduleDir 'src\sf_cli.c'),
   (Join-Path $moduleDir 'src\icon.c'),
   (Join-Path $moduleDir 'src\appinfo.c'),
   (Join-Path $moduleDir 'src\adapt.c'),
@@ -148,9 +156,10 @@ if($ModDir){ "SF_MODDIR: $ModDir" }
 
 $cflags = @('--target=aarch64-linux-musl', "--sysroot=$sysroot",
             "-B$gccDir\", "-L$gccDir\",
-            '-O1','-static','-s','-Wall','-Wextra',
+            '-O1','-static','-s','-pthread','-Wall','-Wextra',
             '-Wl,-z,max-page-size=16384',
             '-I', (Join-Path $moduleDir 'tools\musl_shim'),
+            '-I', (Join-Path $moduleDir 'src'),
             '-I', $zinc) + $extra + @('-o', $Out) + $sources + @("-L$muslHome", '-lz')
 & $cc @cflags 2>&1 | Out-String
 if($LASTEXITCODE -ne 0){ Fail '编译失败' }

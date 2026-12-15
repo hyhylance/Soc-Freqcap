@@ -144,10 +144,10 @@
       username.autocapitalize = 'none'; username.required = true; username.minLength = 3; username.maxLength = 32;
       username.pattern = '[A-Za-z0-9_][A-Za-z0-9_.\\-]{2,31}';
       const password = node('input'); password.type = 'password'; password.autocomplete = 'current-password';
-      password.required = true; password.minLength = 12; password.maxLength = 128;
+      password.required = true; password.minLength = 8; password.maxLength = 128;
       const sign = button('登录', true), register = button('注册'); sign.type = 'submit';
       const actions = node('div', 'sf-actions'); actions.append(sign, register);
-      auth.append(field('账号名（3–32 位字母、数字及 . _ -）', username), field('密码（至少 12 个字符）', password), actions);
+      auth.append(field('账号名（3–32 位字母、数字及 . _ -）', username), field('密码（至少 8 个字符）', password), actions);
       const logged = node('div', 'sf-actions'); logged.hidden = true;
       const logout = button('退出登录'), refresh = button('刷新额度'), q = node('p');
       logged.append(refresh, logout);

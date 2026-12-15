@@ -1,13 +1,28 @@
 /* Included by socfreqd.c after policy, topology and config helpers. */
+#ifndef SF_KTUNE_RUNTIME_H
+#define SF_KTUNE_RUNTIME_H
 #include "ktune_plan.h"
 
 /* Boot-local journal; reuse Beta9's three-column format. */
 #define KTUNE_JOURNAL TMP_RUN "/ktune.saved"
 struct ktune_node { char path[KT_PATH_LEN]; long before, want; };
-static int g_ktune_style = -1, g_ktune_written;
+extern int g_ktune_style, g_ktune_written;
+extern int g_kt_restore_pending;
+
+int ktune_restore_at(const char *journal);
+void ktune_restore(void);
+int ktune_commit(const char *journal, struct ktune_node *nodes, int n);
+int kt_target_style(void);
+void ktune_apply(int style);
+void kt_info_report(void);
+#endif
+
+#ifdef SF_IMPL_KTUNE
+const char *const kt_params[KT_COUNT] = {"up_rate_limit_us", "down_rate_limit_us", "hispeed_load"};
+int g_ktune_style = -1, g_ktune_written;
 static long g_kt_check_at;
 static char g_kt_yielded[MAX_POLICY * KT_COUNT][KT_PATH_LEN];
-static int g_kt_restore_pending;
+int g_kt_restore_pending;
 static int g_kt_nyielded;
 
 static int kt_yielded(const char *path) {
@@ -23,7 +38,7 @@ static void kt_mark_yielded(const char *path) {
   }
 }
 
-static int ktune_restore_at(const char *journal) {
+int ktune_restore_at(const char *journal) {
   FILE *f = fopen(journal, "r");
   if (!f) return errno == ENOENT ? 0 : -1;
   char line[400], path[KT_PATH_LEN];
@@ -46,7 +61,7 @@ static int ktune_restore_at(const char *journal) {
   return failed ? -1 : unlink(journal);
 }
 
-static void ktune_restore(void) {
+void ktune_restore(void) {
   g_ktune_style = -1;
   g_ktune_written = 0;
   g_kt_check_at = 0;
@@ -70,7 +85,7 @@ static int ktune_save(const char *journal, const struct ktune_node *nodes, int n
   return 0;
 }
 
-static int ktune_commit(const char *journal, struct ktune_node *nodes, int n) {
+int ktune_commit(const char *journal, struct ktune_node *nodes, int n) {
   if (!n) return 0;
   if (ktune_save(journal, nodes, n)) return -1;
   int wrote = 0, keep = 0;
@@ -114,11 +129,11 @@ static int kt_check_ownership_at(const char *journal) {
   return owned;
 }
 
-static int kt_target_style(void) {
+int kt_target_style(void) {
   return g_screen_off ? 0 : cfg.kernel_tune;
 }
 
-static void ktune_apply(int style) {
+void ktune_apply(int style) {
   long now = mono_sec();
   int changed = style != g_ktune_style;
   if (!changed && (now < g_kt_check_at || (!style && !g_kt_restore_pending))) return;
@@ -160,10 +175,10 @@ static void ktune_apply(int style) {
   }
 }
 
-#ifndef SF_TEST
-static void kt_info_report(void) {
+void kt_info_report(void) {
   load_cfg();
-  struct policy pol[MAX_POLICY] = {{0}};
+  struct policy pol[MAX_POLICY];
+  memset(pol, 0, sizeof pol);
   int n = detect_policies(pol);
   char soc[48];
   read_soc_name(soc, sizeof soc);

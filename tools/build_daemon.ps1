@@ -17,11 +17,17 @@ $out    = Join-Path $root 'socfreqd'
 $fix    = Join-Path $PSScriptRoot 'fix_tls_align.js'
 $check  = Join-Path $PSScriptRoot 'check_loadable.ps1'
 $srcMain = Join-Path $root 'src\socfreqd.c'
+$sfMods  = @(
+  'src\sf_sys.c','src\sf_journal.c','src\sf_backend.c','src\sf_gpu.c',
+  'src\sf_fsm.c','src\sf_fg.c','src\sf_caps.c','src\sf_cli.c'
+) | ForEach-Object { Join-Path $root $_ }
 $srcIcon = Join-Path $root 'src\icon.c'
 $srcInfo = Join-Path $root 'src\appinfo.c'
 $srcAdapt = Join-Path $root 'src\adapt.c'
+$srcTestReal = Join-Path $root 'src\test_real.c'
+$srcTestCaps = Join-Path $root 'src\test_ai_app_caps.c'
 
-foreach($f in @($srcMain,$srcIcon,$srcInfo,$srcAdapt,$fix,$check)){
+foreach($f in (@($srcMain,$srcIcon,$srcInfo,$srcAdapt,$srcTestReal,$srcTestCaps,$fix,$check) + $sfMods)){
   if(-not (Test-Path $f)){ "FAIL 缺少 $f"; exit 1 }
 }
 
@@ -70,8 +76,8 @@ if(-not $cc){
 
 "=== 编译 ==="
 "clang: $cc"
-$cflags = @('-O2','-s','-Wall','-Wextra','-Wl,-z,max-page-size=16384','-lz',
-            '-o',$out,$srcMain,$srcIcon,$srcInfo,$srcAdapt)
+$cflags = @('-O2','-s','-pthread','-Wall','-Wextra','-Wl,-z,max-page-size=16384','-lz',
+            '-o',$out,$srcMain) + $sfMods + @($srcIcon,$srcInfo,$srcAdapt)
 if($dynamic){
   "模式: 动态链接（不编 -static，不跑 TLS 补丁）"
 } else {
@@ -116,8 +122,9 @@ $ErrorActionPreference = 'Continue'
 # SF_TEST 下主循环整段不编，只在循环里读的几个全局会变成"没用到"
 # （g_app 就是典型：唯一的读点在施加密封那一块）。这不是真问题，
 # 和上面 -Wno-unused-function 同一个道理，一起关掉。
-$tstOut = & $cc -fsyntax-only -Wall -Wno-unused-function -Wno-unused-variable -DSF_TEST `
-              -I (Join-Path $root 'src') $srcMain $srcIcon $srcInfo $srcAdapt 2>&1
+$tstArgs = @('-fsyntax-only','-Wall','-Wno-unused-function','-Wno-unused-variable','-DSF_TEST',
+             '-I',(Join-Path $root 'src'),$srcTestReal,$srcTestCaps) + $sfMods + @($srcIcon,$srcInfo,$srcAdapt)
+$tstOut = & $cc @tstArgs 2>&1
 $testRc = $LASTEXITCODE
 $ErrorActionPreference = 'Stop'
 if($testRc -ne 0 -or ($tstOut | Out-String).Trim()){

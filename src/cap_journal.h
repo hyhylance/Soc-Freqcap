@@ -1,12 +1,31 @@
 /* 启动期账本：记录写前值、原值、请求值和有界的回读确认期。
  * 已确认的记录只认最后一次写入值，不能把旧频点当作模块所有。 */
+#ifndef SF_CAP_JOURNAL_H
+#define SF_CAP_JOURNAL_H
 #define CAPS_JOURNAL TMP_RUN "/caps.saved"
 #define CAP_TRACK_MAX (4 * MAX_POLICY + 5)
 #define CAP_SETTLE_MS 3000
 enum cap_result { CAP_REJECTED = -2, CAP_ERROR = -1, CAP_READY = 0, CAP_SETTLING = 1 };
 struct cap_record { char path[320]; long before, previous, wanted; int cpu; long settle_until; };
-static struct cap_record g_cap_records[CAP_TRACK_MAX];
-static int g_cap_records_n, g_cap_records_bad;
+extern struct cap_record g_cap_records[CAP_TRACK_MAX];
+extern int g_cap_records_n, g_cap_records_bad;
+
+int cap_record_set(const char *path, const struct cap_record *r);
+int cpu_floor_allows(const char *path, long want);
+const struct cap_record *cap_record_find(const char *path);
+int cap_in_window(long deadline);
+int cap_observe_record(const char *path, long got);
+int cap_apply_tracked(const char *path, long before, long current, long want, int cpu);
+void cap_restore_saved(void);
+int cap_restore_pending(const char *path);
+void cap_release_walt(void);
+int floor_apply_tracked(const char *path, long cur, long want);
+void cap_release_remaining(int floors);
+#endif
+
+#ifdef SF_IMPL_CAP_JOURNAL
+struct cap_record g_cap_records[CAP_TRACK_MAX];
+int g_cap_records_n, g_cap_records_bad;
 
 static int cap_record_parse(const char *line, struct cap_record *r) {
   int end = 0;
@@ -40,7 +59,7 @@ static int cap_records_save(const struct cap_record *rows, int n) {
   return 0;
 }
 
-static int cap_record_set(const char *path, const struct cap_record *r) {
+int cap_record_set(const char *path, const struct cap_record *r) {
   if (g_cap_records_bad) return -1;
   struct cap_record rows[CAP_TRACK_MAX];
   int n = g_cap_records_n, idx = 0;
@@ -60,7 +79,7 @@ static int cap_record_set(const char *path, const struct cap_record *r) {
   return 0;
 }
 
-static int cpu_floor_allows(const char *path, long want) {
+int cpu_floor_allows(const char *path, long want) {
   const char *last = strrchr(path, '/');
   char p[320];
   if (!last || (size_t)(last - path) >= sizeof p - sizeof "/scaling_min_freq") return 0;
@@ -76,13 +95,13 @@ static int cpu_floor_allows(const char *path, long want) {
   return 0;
 }
 
-static const struct cap_record *cap_record_find(const char *path) {
+const struct cap_record *cap_record_find(const char *path) {
   for (int i = 0; i < g_cap_records_n; i++)
     if (!strcmp(path, g_cap_records[i].path)) return &g_cap_records[i];
   return NULL;
 }
 
-static int cap_in_window(long deadline) {
+int cap_in_window(long deadline) {
   long now = mono_ms();
   return deadline > now && deadline - now <= CAP_SETTLE_MS;
 }
@@ -96,7 +115,7 @@ static int cap_request_unresolved(const struct cap_record *r, long cur) {
 }
 
 /* A missing read never proves that a submitted write was lost. */
-static int cap_observe_record(const char *path, long got) {
+int cap_observe_record(const char *path, long got) {
   const struct cap_record *r = cap_record_find(path);
   if (g_cap_records_bad) return CAP_ERROR;
   if (!r) return CAP_READY;
@@ -113,7 +132,7 @@ static int cap_observe_record(const char *path, long got) {
   return cap_record_set(path, keep) ? CAP_ERROR : CAP_READY;
 }
 
-static int cap_apply_tracked(const char *path, long before, long current, long want, int cpu) {
+int cap_apply_tracked(const char *path, long before, long current, long want, int cpu) {
   if (strlen(path) >= sizeof g_cap_records[0].path || strpbrk(path, " \r\n\t")) return CAP_ERROR;
   if (read_num(path) != current || (cpu && !cpu_floor_allows(path, want))) return CAP_ERROR;
   int observed = cap_observe_record(path, current);
@@ -170,7 +189,7 @@ static int cap_restore_one(const struct cap_record *r) {
   return read_num(r->path) == r->before ? 0 : -1;
 }
 
-static void cap_restore_saved(void) {
+void cap_restore_saved(void) {
   FILE *f = fopen(CAPS_JOURNAL, "r");
   if (!f) return;
   char line[448];
@@ -197,7 +216,7 @@ static void cap_restore_saved(void) {
   if (keep) log("WARN 有 %d 个频率帽暂未恢复，保留账本", keep);
 }
 
-static int cap_restore_pending(const char *path) {
+int cap_restore_pending(const char *path) {
   for (int i = 0; i < g_cap_records_n; i++) {
     struct cap_record r = g_cap_records[i];
     if (strcmp(path, r.path)) continue;
@@ -207,7 +226,7 @@ static int cap_restore_pending(const char *path) {
   return 0;
 }
 
-static void cap_release_walt(void) {
+void cap_release_walt(void) {
   for (int i = 0; i < g_cap_records_n;) {
     char path[sizeof g_cap_records[0].path];
     snprintf(path, sizeof path, "%s", g_cap_records[i].path);
@@ -217,12 +236,12 @@ static void cap_release_walt(void) {
 
 /* Min nodes use the same compare-before-restore record, but no min-vs-max guard
  * on application. Release caps first, then restore the recorded min. */
-static int floor_apply_tracked(const char *path, long cur, long want) {
+int floor_apply_tracked(const char *path, long cur, long want) {
   if (cur <= 0 || want <= 0 || cur == want) return -1;
   return cap_apply_tracked(path, cur, cur, want, 0) == CAP_READY ? 0 : -1;
 }
 
-static void cap_release_remaining(int floors) {
+void cap_release_remaining(int floors) {
   for (int i = 0; i < g_cap_records_n;) {
     char path[sizeof g_cap_records[0].path];
     snprintf(path, sizeof path, "%s", g_cap_records[i].path);
@@ -230,3 +249,4 @@ static void cap_release_remaining(int floors) {
         cap_restore_pending(path)) i++;
   }
 }
+#endif

@@ -1,8 +1,8 @@
-/* Standalone test: compile this TU instead of src/socfreqd.c. Its main never runs the daemon. */
+/* Standalone test: compile alongside modular src/sf_*.c units under -DSF_TEST. */
+#ifndef SF_TEST
 #define SF_TEST 1
-#define main sf_upstream_main
-#include "socfreqd.c"
-#undef main
+#endif
+#include "sf_core.h"
 #include <assert.h>
 
 static void test_caps(const char *dir) {

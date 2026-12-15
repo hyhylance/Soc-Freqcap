@@ -1,12 +1,19 @@
 /* String scheduler nodes (cpuset masks, uclamp and governor names).
  * Persist the pre-module value and the last requested value before touching
  * a node. Keep the legacy 3 columns readable for startup/uninstall migration. */
+#ifndef SF_SCHED_STR_JOURNAL_H
+#define SF_SCHED_STR_JOURNAL_H
 #include <limits.h>
 struct sched_str_row { char path[512], before[64], want[64]; unsigned mode; };
 #define SCHED_STR_MAX 64
 
-static int uclamp_val_eq(const char *a, const char *b);
+int uclamp_val_eq(const char *a, const char *b);
+int sched_str_read(const char *path, char out[64]);
+int sched_str_write(const char *file, const char *path, const char *val, int perms);
+void str_restore_all(const char *file, const char *tag);
+#endif
 
+#ifdef SF_IMPL_SCHED_STR
 static int sched_str_vector_node(const char *path) {
   const char *leaf = strrchr(path, '/');
   return leaf && (!strcmp(leaf, "/tcp_rmem") || !strcmp(leaf, "/tcp_wmem"));
@@ -27,7 +34,7 @@ static int sched_str_value(const char *path, const char *val, char out[64]) {
   return 0;
 }
 
-static int sched_str_read(const char *path, char out[64]) {
+int sched_str_read(const char *path, char out[64]) {
   char raw[128];
   return read_file(path, raw, sizeof raw) || sched_str_value(path, raw, out) ? -1 : 0;
 }
@@ -89,7 +96,7 @@ static int sched_str_save(const char *file, const struct sched_str_row *rows, in
 }
 
 /* Returns 1 on a confirmed write, 0 if already applied or yielding, -1 on error. */
-static int sched_str_write(const char *file, const char *path, const char *val, int perms) {
+int sched_str_write(const char *file, const char *path, const char *val, int perms) {
   char cur[64], check[64], target[64];
   if (strlen(path) >= sizeof ((struct sched_str_row *)0)->path || strpbrk(path, " \r\n\t") ||
       sched_str_value(path, val, target) || sched_str_read(path, cur)) return -1;
@@ -127,7 +134,7 @@ static int sched_str_write(const char *file, const char *path, const char *val, 
   return -1;
 }
 
-static void str_restore_all(const char *file, const char *tag) {
+void str_restore_all(const char *file, const char *tag) {
   struct sched_str_row rows[SCHED_STR_MAX];
   int n = sched_str_load(file, rows), keep = 0, wrote = 0;
   if (n <= 0) return;
@@ -149,3 +156,4 @@ static void str_restore_all(const char *file, const char *tag) {
     log("WARN %s 未完全还原，保留账本下次重试", tag);
   if (wrote) log("%s 已还原 %d 个节点", tag, wrote);
 }
+#endif

@@ -1,3 +1,11 @@
+## V2.6 Beta5 ｜ versionCode 26005（架构模块化、智能帧率闭环与稳定性升级）
+
+- **守护进程模块化与零告警清理**：将 `src/socfreqd.c` 拆分为 `src/sf_core.h` 与 `sf_sys`/`sf_journal`/`sf_backend`/`sf_gpu`/`sf_fsm`/`sf_fg`/`sf_caps`/`sf_cli` 8 个职责模块；删除废弃的 `cpu_min_to_floor` / `floor_*` 等死代码与冗余 `kgsl_pwr_extras`，修正数组越界与未用结果等主机 C 编译告警。
+- **智能模式 `ktufps` 轻量帧率闭环反馈（`FSM_FPS_GUARD`）**：新增 `FSM_FPS_GUARD=1` 开关与 `sf_fps_eval()` 滞回判据，智能模式下对活跃前台非黑名单应用异步按需执行有界 2 秒 `ktufps` 帧率采样，连续掉帧或严重卡顿时临时放宽天花板并输出 `fps`/`fps_p95`/`fps_relief` 状态字段（低电量/高热期间自动让位温控）。
+- **主循环非阻塞异步探测与深睡协同**：将 `dumpsys`（前后台窗口与灭屏确认）及 `settings zen_mode`（勿扰开关）从 `socfreqd` 巡检主循环剥离至单例工作线程；`scripts/deep_sleep.sh` 通过只读读取 `/dev/soc_freqcap/status` 状态快照并改写为纯 POSIX Shell 解析，消除高频 `awk`/`cat`/`tr` 子进程派生。
+- **高通 `msm_performance` 安全自动接管与 GPU 熄屏保护**：`CAP_BACKEND=auto` 新增 `msm_auto_supported()` 校验每核表完整覆盖全部集群后自动启用第二道锁（连续 3 次写入越界自动回退 sysfs）；熄屏保留限频时强制执行 `apply_gpu_cap(1)` 落盘并协同 `max_pwrlevel` 夹持判定与 `gpu_kfloor` 阶梯退避（`30/120/300/600s`）。
+- **控制端 Root 通信、WebUI 唤醒与 CI 基线补强**：Android 控制端 `RootShell` 改为持久化复用的交互式 `su` 会话（异常时自动回退单次 `su -c`）；WebUI 新增 `visibilitychange` 切回前台即时刷新并修正云端 AI 密码长度校验下限为 8 位；修复 `src/test_real.c` 宿主临时路径并与 `test_ai_app_caps` / `server` / 核心 Shell 与 UI 测试一并接入 GitHub Actions CI。
+
 ## V2.6 Beta4 ｜ versionCode 26004（实机深调与仓库精简版）
 
 - **`KERNEL_TUNE` 在智能模式下同步生效**：放开 `kt_target_style()` 对 `STRATEGY=smart` 的限制（仅熄屏时归零还原），使智能调度模式下也可使用省电/均衡/自定义 WALT `hispeed_load` 与升/降频限速调优；页面「内核参数动态调优」开关同步显示实时 `kt_active` 生效节点数。

@@ -1,11 +1,28 @@
 /*
  * 自检直接调用守护自身函数，不复制实现。
- * 构建：aarch64-linux-android21-clang -DSF_TEST -static -O1 -lz \
- *       -o test_real src/socfreqd.c src/icon.c src/appinfo.c src/adapt.c
+ * 构建（模块化源码 + -DSF_TEST）：
+ *   aarch64-linux-android21-clang -DSF_TEST -static -O1 -pthread -lz -I src \
+ *     -o test_real src/test_real.c src/sf_*.c src/icon.c src/appinfo.c src/adapt.c
  */
-#include <stdio.h>
-#include <string.h>
-#include <stdlib.h>
+#ifndef SF_TEST
+#define SF_TEST 1
+#endif
+#include "sf_core.h"
+
+static const char *sf_test_tmp(void) {
+  static char dir[128];
+  if (!dir[0]) {
+    const char *cands[] = {getenv("SF_TEST_TMP"), "/data/local/tmp", getenv("TMPDIR"), "/tmp"};
+    for (int i = 0; i < 4; i++) {
+      if (cands[i] && cands[i][0] && access(cands[i], W_OK | X_OK) == 0) {
+        snprintf(dir, sizeof dir, "%s", cands[i]);
+        break;
+      }
+    }
+    if (!dir[0]) snprintf(dir, sizeof dir, "/tmp");
+  }
+  return dir;
+}
 
 static int sf_fails, sf_passes;
 
@@ -670,8 +687,9 @@ static void sf_test_app_categories(void) {
            g_pol[1].cat_cap == 0 && g_pol[2].cat_cap == 0 && g_pol[3].cat_cap == 0,
            "离开分类应用时清空四簇上限", NULL);
 
-  const char *uf = "/data/local/tmp/soc_cat_user.conf";
-  const char *df = "/data/local/tmp/soc_cat_defs.conf";
+  char uf[256], df[256];
+  snprintf(uf, sizeof uf, "%s/soc_cat_user.conf", sf_test_tmp());
+  snprintf(df, sizeof df, "%s/soc_cat_defs.conf", sf_test_tmp());
   FILE *f = fopen(df, "w");
   if (f) {
     fputs("video_cpu_big=41\nvideo_cpu_little=43\n"
@@ -710,10 +728,9 @@ static void sf_test_app_categories(void) {
    用假 sysfs 跑真实的 walt_follow_apply，不复制一份逻辑去测。 */
 static void sf_test_walt_follow(void) {
   printf("\n== WALT 节点跟随（GOV_WALT_FOLLOW）==\n");
-  const char *root = "/data/local/tmp/sf_walt_test";
-  extern int mkdir(const char *, unsigned);
-  char p0[256], wdir[300], gp[340], rp[360], hp[360];
+  char root[192], p0[256], wdir[300], gp[340], rp[360], hp[360];
 
+  snprintf(root, sizeof root, "%s/sf_walt_test", sf_test_tmp());
   snprintf(p0, sizeof p0, "%s/policy0", root);
   snprintf(wdir, sizeof wdir, "%s/walt", p0);
   snprintf(gp, sizeof gp, "%s/scaling_governor", p0);
@@ -778,6 +795,8 @@ static void sf_test_walt_follow(void) {
   walt_follow_apply();
   sf_check(pressed && read_num(rp) == 787200, "关闭开关后还原首次读到的原值", NULL);
   cap_restore_pending(mx); unlink(mx); unlink(mn);
+  unlink(rp); unlink(hp); unlink(gp);
+  rmdir(wdir); rmdir(p0); rmdir(root);
   g_pol[0] = saved;
 
   cfg.gov_walt_follow = save_follow;
@@ -1510,18 +1529,15 @@ int sf_test_main(void) {
   {
     /* 频点表读的是真文件：造一份 sysfs 形态的目录，直接跑守护里的函数，
        而不是把 window_floor 抄一份，抄的那份验证不了线上行为。 */
-    extern int mkdir(const char *, unsigned);
-    char root[256], pdir[320], fp[400];
+    char root[192], pdir[256], fp[320];
     int built = 0;
-    const char *roots[] = {"/data/local/tmp/sf_window_test", "/tmp/sf_window_test"};
-    for (int r = 0; r < 2 && !built; r++) {
-      snprintf(root, sizeof root, "%s", roots[r]);
-      snprintf(pdir, sizeof pdir, "%s/policy0", root);
-      mkdir(root, 0755);
-      mkdir(pdir, 0755);
-      snprintf(fp, sizeof fp, "%s/scaling_available_frequencies", pdir);
-      FILE *f = fopen(fp, "w");
-      if (!f) continue;
+    snprintf(root, sizeof root, "%s/sf_window_test", sf_test_tmp());
+    snprintf(pdir, sizeof pdir, "%s/policy0", root);
+    mkdir(root, 0755);
+    mkdir(pdir, 0755);
+    snprintf(fp, sizeof fp, "%s/scaling_available_frequencies", pdir);
+    FILE *f = fopen(fp, "w");
+    if (f) {
       fprintf(f, "300000 600000 900000 1200000 1500000 1800000 2100000 2400000 3000000\n");
       fclose(f);
       built = 1;
@@ -1555,6 +1571,9 @@ int sf_test_main(void) {
                "MIN_WINDOW_STEPS=0 回到旧行为（下限可顶到封顶）", NULL);
       cfg.min_window = 3;
       cfg.min_pct[0] = 0;
+      unlink(fp);
+      rmdir(pdir);
+      rmdir(root);
     }
   }
 
@@ -1818,10 +1837,9 @@ int sf_test_main(void) {
      * <dir>/scaling_available_frequencies，所以给每个 policy 造一份真节点，
      * 而不是把分档逻辑抄一份，抄的那份验证不了线上行为。
      */
-    char root[256];
-    snprintf(root, sizeof root, "/data/local/tmp/sf_tier_test");
-    extern int mkdir(const char *, unsigned);
-    char pdir[256];
+    char root[96];
+    snprintf(root, sizeof root, "%s/sf_tier_test", sf_test_tmp());
+    char pdir[144];
 
     struct { const char *name; long hw; long tbl[9]; } fake[] = {
         {"policy0", 3000000, {300000, 600000, 900000, 1200000, 1500000, 1800000, 2100000, 2400000, 3000000}},
@@ -1856,7 +1874,6 @@ int sf_test_main(void) {
       struct policy tp[NF];
       for (int i = 0; i < NF; i++) {
         memset(&tp[i], 0, sizeof tp[i]);
-        snprintf(tp[i].dir, sizeof tp[i].dir, "%s", pdir);
         snprintf(tp[i].dir, sizeof tp[i].dir, "%s/%s", root, fake[i].name);
         tp[i].hw_max = fake[i].hw;
         snprintf(tp[i].name, sizeof tp[i].name, "%s", fake[i].name);
@@ -1933,10 +1950,11 @@ int sf_test_main(void) {
 
   printf("\n== 分应用档位 app_modes ==\n");
   {
-    /* 喂真文件、走真解析。路径必须是 /data/local/tmp 下的临时件：
+    /* 喂真文件、走真解析。路径使用可写临时目录：
      * MODE_FILE 是用户生效中的那份，测试往里写一次，
      * 用户给相机设的档位就没了。 */
-    const char *fp = "/data/local/tmp/sf_app_modes.test";
+    char fp[256];
+    snprintf(fp, sizeof fp, "%s/sf_app_modes.test", sf_test_tmp());
     int n, pct;
 
     FILE *w = fopen(fp, "w");
@@ -2089,7 +2107,9 @@ int sf_test_main(void) {
       g_mode_stamp = 0;
       int saved = g_nmode;
       g_nmode = 3;
-      n = load_app_modes_from("/data/local/tmp/sf_app_modes.not.exist");
+      char missing[256];
+      snprintf(missing, sizeof missing, "%s/sf_app_modes.not.exist", sf_test_tmp());
+      n = load_app_modes_from(missing);
       sf_check(n == 0 && g_nmode == 0, "档位文件不存在 → 0 条，不是失败", NULL);
       (void)saved;
     }
@@ -2145,21 +2165,28 @@ int sf_test_main(void) {
              "cpu-hw-trip-* 是阈值不是温度，不能收（temp 恒 95000 会把整机误判成 95℃）", NULL);
     /* 集成一层：真造两个 zone，一个正常 42℃、一个 trip 95℃，走真实扫描+取最大值。
        只测谓词的话，扫描里漏调谓词也能全绿。 */
-    system("rm -rf /data/local/tmp/thm_trip_test && "
-           "mkdir -p /data/local/tmp/thm_trip_test/thermal_zone0 "
-           "/data/local/tmp/thm_trip_test/thermal_zone1");
-    FILE *f = fopen("/data/local/tmp/thm_trip_test/thermal_zone0/type", "w");
+    char td[160], z0[192], z1[192], p0t[224], p0v[224], p1t[224], p1v[224], np[224];
+    snprintf(td, sizeof td, "%s/thm_trip_test", sf_test_tmp());
+    snprintf(z0, sizeof z0, "%s/thermal_zone0", td);
+    snprintf(z1, sizeof z1, "%s/thermal_zone1", td);
+    snprintf(p0t, sizeof p0t, "%s/type", z0);
+    snprintf(p0v, sizeof p0v, "%s/temp", z0);
+    snprintf(p1t, sizeof p1t, "%s/type", z1);
+    snprintf(p1v, sizeof p1v, "%s/temp", z1);
+    snprintf(np, sizeof np, "%s/none", td);
+    mkdir(td, 0755); mkdir(z0, 0755); mkdir(z1, 0755);
+    FILE *f = fopen(p0t, "w");
     if(f){ fputs("cpu-0-0", f); fclose(f); }
-    f = fopen("/data/local/tmp/thm_trip_test/thermal_zone0/temp", "w");
+    f = fopen(p0v, "w");
     if(f){ fputs("42000", f); fclose(f); }
-    f = fopen("/data/local/tmp/thm_trip_test/thermal_zone1/type", "w");
+    f = fopen(p1t, "w");
     if(f){ fputs("cpu-hw-trip-0", f); fclose(f); }
-    f = fopen("/data/local/tmp/thm_trip_test/thermal_zone1/temp", "w");
+    f = fopen(p1v, "w");
     if(f){ fputs("95000", f); fclose(f); }
-    setenv("SOCFREQ_THERMAL_DIR", "/data/local/tmp/thm_trip_test", 1);
-    setenv("SOCFREQ_PSI_PATH", "/data/local/tmp/thm_trip_test/none", 1);
-    setenv("SOCFREQ_BATT_PATH", "/data/local/tmp/thm_trip_test/none", 1);
-    setenv("SOCFREQ_CAP_PATH", "/data/local/tmp/thm_trip_test/none", 1);
+    setenv("SOCFREQ_THERMAL_DIR", td, 1);
+    setenv("SOCFREQ_PSI_PATH", np, 1);
+    setenv("SOCFREQ_BATT_PATH", np, 1);
+    setenv("SOCFREQ_CAP_PATH", np, 1);
     {
       struct adapt_cfg c;
       struct adapt a;
@@ -2172,7 +2199,8 @@ int sf_test_main(void) {
                "真实扫描：trip 95℃ 被过滤，最热温度仍是正常 zone 的 42℃", NULL);
       sf_check(a.th_steps == 0, "因此温控不压档，学习不会被 dlt 卡住", NULL);
     }
-    system("rm -rf /data/local/tmp/thm_trip_test");
+    unlink(p0t); unlink(p0v); unlink(p1t); unlink(p1v);
+    rmdir(z0); rmdir(z1); rmdir(td);
   }
 
   printf("\n== 电流归一化 / 深度空闲判据 ==\n");
@@ -2186,7 +2214,8 @@ int sf_test_main(void) {
     sf_check(batt_current_ma_auto(-540, 1, 0) == 540,
              "正常 mA 读数不受自动纠正影响", NULL);
 
-    const char *cp = "/data/local/tmp/sf_current.test";
+    char cp[256];
+    snprintf(cp, sizeof cp, "%s/sf_current.test", sf_test_tmp());
     long cv = 0;
     FILE *cf = fopen(cp, "w");
     if (cf) {
@@ -2227,7 +2256,7 @@ int sf_test_main(void) {
      * 巡检的判断是 cur<=cap 就跳过，cap 没重算就永远停在旧值。 */
     struct policy tp[2];
     memset(tp, 0, sizeof tp);
-    snprintf(tp[0].dir, sizeof tp[0].dir, "/data/local/tmp/sf_nodir");
+    snprintf(tp[0].dir, sizeof tp[0].dir, "%s/sf_nodir", sf_test_tmp());
     tp[0].hw_max = 3000000; tp[0].pol_no = 0; tp[0].tier = 0;
     tp[1].hw_max = 2000000; tp[1].pol_no = 1; tp[1].tier = 3;
     struct policy save[MAX_POLICY];
@@ -2270,7 +2299,7 @@ int sf_test_main(void) {
     int save_n = g_npol;
     g_npol = 1;
     memset(&g_pol[0], 0, sizeof g_pol[0]);
-    snprintf(g_pol[0].dir, sizeof g_pol[0].dir, "/data/local/tmp/sf_no_such_policy");
+    snprintf(g_pol[0].dir, sizeof g_pol[0].dir, "%s/sf_no_such_policy", sf_test_tmp());
     snprintf(g_pol[0].name, sizeof g_pol[0].name, "fake");
     g_pol[0].cap = 1000000;
     caps_patrol(0);
@@ -2827,8 +2856,8 @@ int sf_test_main(void) {
   /* 大中央目录：名字/图标读取必须能走完"重读中央目录"这条路而不是崩溃。
      不要求读出内容，测试 zip 里没有 manifest，读不到名字才是正常结果。 */
   {
-    char zp[128];
-    snprintf(zp, sizeof zp, "/data/local/tmp/sf_bigcd_%d.zip", (int)getpid());
+    char zp[256];
+    snprintf(zp, sizeof zp, "%s/sf_bigcd_%d.zip", sf_test_tmp(), (int)getpid());
     if (sf_make_bigcd_zip(zp)) {
       char lab[128] = "x";
       int r = appinfo_label(zp, lab, sizeof lab);
@@ -2848,8 +2877,8 @@ int sf_test_main(void) {
 
   /* ZIP64 偏移回绕：名字与图标解析都必须安全拒绝。 */
   {
-    char zp[128];
-    snprintf(zp, sizeof zp, "/data/local/tmp/sf_badzip64_%d.apk", (int)getpid());
+    char zp[256];
+    snprintf(zp, sizeof zp, "%s/sf_badzip64_%d.apk", sf_test_tmp(), (int)getpid());
     if (sf_make_badzip64(zp)) {
       char lab[128] = "x";
       int r = appinfo_label(zp, lab, sizeof lab);
@@ -2883,8 +2912,8 @@ int sf_test_main(void) {
 
   /* 恢复账本：节点拒写时必须保留账本并返回失败，不能把唯一恢复依据删掉。 */
   {
-    char dir[128], node[160], journal[160];
-    snprintf(dir, sizeof dir, "/data/local/tmp/sf_journal_%d", (int)getpid());
+    char dir[192], node[224], journal[224];
+    snprintf(dir, sizeof dir, "%s/sf_journal_%d", sf_test_tmp(), (int)getpid());
     snprintf(node, sizeof node, "%s/node", dir);
     snprintf(journal, sizeof journal, "%s/journal", dir);
     mkdir(dir, 0755);
@@ -2975,7 +3004,7 @@ sf_algo_tests:
     {
       struct policy p;
       memset(&p, 0, sizeof p);
-      snprintf(p.dir, sizeof p.dir, "/data/local/tmp/sf_no_policy");
+      snprintf(p.dir, sizeof p.dir, "%s/sf_no_policy", sf_test_tmp());
       p.hw_max = 4320000; p.hw_min = 1017600; p.cap = 1987200; p.tier = 0;
       int sv = g_sup_level, ss = cfg.sup_style;
       cfg.sup_style = 1; g_sup_level = SUP_MID_LV;
@@ -2988,9 +3017,9 @@ sf_algo_tests:
     }
     {
       struct policy p;
-      char fp[128];
+      char fp[256];
       memset(&p, 0, sizeof p);
-      snprintf(p.dir, sizeof p.dir, "/data/local/tmp/sf_sup_policy");
+      snprintf(p.dir, sizeof p.dir, "%s/sf_sup_policy", sf_test_tmp());
       mkdir(p.dir, 0755);
       snprintf(fp, sizeof fp, "%s/scaling_available_frequencies", p.dir);
       FILE *f = fopen(fp, "w");
@@ -3001,13 +3030,14 @@ sf_algo_tests:
       sf_check(f && c == 1555200,
                "中间档向下吸附：90% 取到不高于它的频点", NULL);
       unlink(fp);
+      rmdir(p.dir);
       g_sup_level = 0;
     }
     {
       struct policy p;
       int save = cfg.min_pct[0];
       memset(&p, 0, sizeof p);
-      snprintf(p.dir, sizeof p.dir, "/data/local/tmp/sf_no_policy");
+      snprintf(p.dir, sizeof p.dir, "%s/sf_no_policy", sf_test_tmp());
       p.hw_max = 1000000; p.hw_min = 100000; p.cap = 800000; p.tier = 0;
       cfg.min_pct[0] = 0;
       sf_check(user_min_for(&p) == 0, "最低频 0 = 跟随系统", NULL);
@@ -3211,6 +3241,51 @@ sf_algo_tests:
     cfg.strategy = save_strategy;
     cfg.ad.th_step = save_step;
     cfg.ad.down_max = save_down;
+  }
+
+  printf("\n== GPU kfloor 退避 / ktufps 闭环 / msm_performance 安全判定 ==\n");
+  {
+    sf_check(gpu_kfloor_backoff_sec(1) == 30 && gpu_kfloor_backoff_sec(2) == 120 &&
+             gpu_kfloor_backoff_sec(3) == 300 && gpu_kfloor_backoff_sec(4) == 600 &&
+             gpu_kfloor_backoff_sec(10) == 600,
+             "GPU kfloor 退避阶梯 = 30/120/300/600 秒", NULL);
+
+    int st = 1;
+    sf_check(sf_fps_eval(450, 38000, 9, st, &st) == 0 && st == 1,
+             "ktufps: 样本不足(<10)不误判且保留连续计数", NULL);
+    sf_check(sf_fps_eval(590, 17500, 30, 2, &st) == -1 && st == 0,
+             "ktufps: 流畅恢复(>=57fps, p95<22ms)返回 -1 并清零计数", NULL);
+    sf_check(sf_fps_eval(555, 23000, 30, 1, &st) == 0 && st == 1,
+             "ktufps: 灰区波动(55.5fps, 23ms)维持现状不清计数", NULL);
+    sf_check(sf_fps_eval(510, 27000, 30, 0, &st) == 0 && st == 1,
+             "ktufps: 轻中度掉帧第1拍只记连续计数(streak=1)", NULL);
+    sf_check(sf_fps_eval(510, 27000, 30, st, &st) == 1 && st == 2,
+             "ktufps: 持续掉帧第2拍触发抬升天花板(return 1)", NULL);
+    sf_check(sf_fps_eval(520, 42000, 25, 0, &st) == 1 && st == 2,
+             "ktufps: 严重卡顿毛刺(p95>=40ms)单拍即抬升天花板", NULL);
+
+    long mval[MAX_CORES] = {0};
+    unsigned char mseen[MAX_CORES] = {0};
+    int c01[2] = {0, 1}, c07[2] = {0, 7};
+    sf_check(msm_parse_table("0\n", mval, mseen) != 0,
+             "msm_performance: 单纯标量 0 判为非完整每核表", NULL);
+    sf_check(msm_parse_table("0:2400000 1:2400000 4:3000000\n", mval, mseen) == 0 &&
+             msm_seen_covers(mseen, c01, 2) && !msm_seen_covers(mseen, c07, 2),
+             "msm_performance: 自动覆盖校验要求簇内全部核心出现在表中", NULL);
+
+    int save_ok = g_msm_ok, save_npol = g_npol;
+    char save_path[sizeof g_msm_max_path], mp[256];
+    memcpy(save_path, g_msm_max_path, sizeof save_path);
+    snprintf(mp, sizeof mp, "%s/sf_msm_scalar_%d", sf_test_tmp(), (int)getpid());
+    write_text_file(mp, "0\n");
+    g_msm_ok = 0; g_npol = 1;
+    sf_check(msm_auto_supported() == 0, "msm_auto_supported: 未就绪返回 0", NULL);
+    g_msm_ok = 1;
+    snprintf(g_msm_max_path, sizeof g_msm_max_path, "%s", mp);
+    sf_check(msm_auto_supported() == 0, "msm_auto_supported: 标量 0 表返回 0", NULL);
+    unlink(mp);
+    g_msm_ok = save_ok; g_npol = save_npol;
+    memcpy(g_msm_max_path, save_path, sizeof g_msm_max_path);
   }
 
   sf_test_smart_audit();

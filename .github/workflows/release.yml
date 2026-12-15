@@ -47,6 +47,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ripgrep zlib1g-dev
+          npm install --no-save --prefix /tmp/jsdom_dir jsdom
 
       - name: Locate Android SDK & NDK
         id: sdk
@@ -93,32 +94,50 @@ jobs:
         run: |
           make -C native/ktufps OUT=/tmp/ktufps_host test
           node src/test_ui_parity.js
+          NODE_PATH=/tmp/jsdom_dir/node_modules node src/test_cloud_ui.js
           python3 src/test_parity_api.py
           python3 src/test_module_detection.py
+          python3 -m unittest discover -s server -p 'test_*.py'
+          bash src/test_api.sh
           bash src/test_v25_api.sh
           bash src/test_watchdog.sh
           bash src/test_deep_sleep.sh
-          gcc -O1 -Wall -Wno-unused-function -Wno-unused-variable -I tools/musl_shim -I src -DSF_TEST \
-            -o /tmp/test_ai_app_caps src/test_ai_app_caps.c src/icon.c src/appinfo.c src/adapt.c \
-            tools/musl_shim/prop_shim.c -lz
+          bash src/test_ai_apply.sh
+          bash src/test_ai_context.sh
+          bash src/test_action_keys.sh
+          bash src/test_hotinstall.sh
+          bash src/test_install_merge.sh
+          SF_MODS="src/sf_sys.c src/sf_journal.c src/sf_backend.c src/sf_gpu.c src/sf_fsm.c src/sf_fg.c src/sf_caps.c src/sf_cli.c"
+          COMMON_SRCS="$SF_MODS src/icon.c src/appinfo.c src/adapt.c tools/musl_shim/prop_shim.c"
+          gcc -O1 -pthread -Wall -Wextra -Werror -I tools/musl_shim -I src \
+            -DSF_DATADIR='"/tmp/sf_test_data"' -DTMP_RUN='"/tmp/sf_test_run"' \
+            -o /tmp/socfreqd_host src/socfreqd.c $COMMON_SRCS -lz
+          gcc -O1 -pthread -Wall -Wextra -Wno-unused-function -Wno-unused-variable -Werror -I tools/musl_shim -I src \
+            -DSF_TEST -DSF_DATADIR='"/tmp/sf_test_data"' -DTMP_RUN='"/tmp/sf_test_run"' \
+            -o /tmp/test_ai_app_caps src/test_ai_app_caps.c $COMMON_SRCS -lz
           /tmp/test_ai_app_caps
-          gcc -O1 -Wall -Wno-unused-function -Wno-unused-variable -I tools/musl_shim -I src -DSF_TEST \
-            -o /tmp/test_real_host src/socfreqd.c src/icon.c src/appinfo.c src/adapt.c \
-            tools/musl_shim/prop_shim.c -lz
-          mkdir -p /tmp/ktune_test_dir
+          gcc -O1 -pthread -Wall -Wextra -Wno-unused-function -Wno-unused-variable -Werror -I tools/musl_shim -I src \
+            -DSF_TEST -DSF_DATADIR='"/tmp/sf_test_data"' -DTMP_RUN='"/tmp/sf_test_run"' \
+            -o /tmp/test_real_host src/test_real.c $COMMON_SRCS -lz
+          mkdir -p /tmp/sf_test_data/run /tmp/sf_test_run /tmp/ktune_test_dir /tmp/v25_test_dir
+          /tmp/test_real_host
           /tmp/test_real_host ktune /tmp/ktune_test_dir
+          /tmp/test_real_host v25 /tmp/v25_test_dir
 
       - name: Build static ARM64 binaries (socfreqd & ktufps)
         run: |
           mkdir -p /tmp/soc-dist
           CC="${{ steps.sdk.outputs.llvm_bin }}/aarch64-linux-android21-clang"
-          "$CC" -static -fno-emulated-tls -O2 -s -Wall -Wextra -Wl,-z,max-page-size=16384 -lz \
-            -o /tmp/soc-dist/socfreqd src/socfreqd.c src/icon.c src/appinfo.c src/adapt.c
+          SF_MODS="src/sf_sys.c src/sf_journal.c src/sf_backend.c src/sf_gpu.c src/sf_fsm.c src/sf_fg.c src/sf_caps.c src/sf_cli.c"
+          "$CC" -static -fno-emulated-tls -O2 -s -pthread -Wall -Wextra -Werror -Wl,-z,max-page-size=16384 -I src -lz \
+            -o /tmp/soc-dist/socfreqd src/socfreqd.c $SF_MODS src/icon.c src/appinfo.c src/adapt.c
           llvm-readelf -l /tmp/soc-dist/socfreqd | grep -E 'Type|LOAD|TLS' || true
           node tools/fix_tls_align.js /tmp/soc-dist/socfreqd
           pwsh -File tools/check_loadable.ps1 /tmp/soc-dist/socfreqd static
-          "$CC" -fsyntax-only -Wall -Wno-unused-function -Wno-unused-variable -DSF_TEST \
-            -I src src/socfreqd.c src/icon.c src/appinfo.c src/adapt.c
+          "$CC" -fsyntax-only -Wall -Wextra -Wno-unused-function -Wno-unused-variable -Werror -DSF_TEST \
+            -I src src/test_real.c $SF_MODS src/icon.c src/appinfo.c src/adapt.c
+          "$CC" -fsyntax-only -Wall -Wextra -Wno-unused-function -Wno-unused-variable -Werror -DSF_TEST \
+            -I src src/test_ai_app_caps.c $SF_MODS src/icon.c src/appinfo.c src/adapt.c
           rm -rf /tmp/ktufps_arm64
           make -C native/ktufps CC="$CC" OUT=/tmp/ktufps_arm64 \
             CFLAGS="-O2 -Wall -Wextra -Werror -fno-emulated-tls" \
@@ -168,7 +187,7 @@ jobs:
         run: |
           TAG="${GITHUB_REF_NAME}"
           if [[ "$GITHUB_REF" != refs/tags/* ]]; then
-            TAG="v2.6-beta4"
+            TAG="v2.6-beta5"
             git tag -f "$TAG"
             git push -f origin "$TAG"
           fi

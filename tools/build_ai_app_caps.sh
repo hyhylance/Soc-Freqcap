@@ -12,13 +12,14 @@ case "$out/" in "$repo/"*) echo 'Output must be outside the repository' >&2; exi
 tmp=$(mktemp -d "$out/.ai-caps-build.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
+SF_MODS="src/sf_sys.c src/sf_journal.c src/sf_backend.c src/sf_gpu.c src/sf_fsm.c src/sf_fg.c src/sf_caps.c src/sf_cli.c"
 build() {
-  "${CC:-gcc}" -O1 -static -Wl,-z,max-page-size=16384 -I tools/musl_shim "$@" \
-    src/icon.c src/appinfo.c src/adapt.c tools/musl_shim/prop_shim.c -lz
+  "${CC:-gcc}" -O1 -static -pthread -Wl,-z,max-page-size=16384 -I tools/musl_shim -I src "$@" \
+    $SF_MODS src/icon.c src/appinfo.c src/adapt.c tools/musl_shim/prop_shim.c -lz
 }
 build -s -o "$tmp/socfreqd" src/socfreqd.c
 build -DSF_TEST -o "$tmp/test_ai_app_caps" src/test_ai_app_caps.c
-build -DSF_TEST -o "$tmp/test_real" src/socfreqd.c
+build -DSF_TEST -o "$tmp/test_real" src/test_real.c
 "$tmp/test_ai_app_caps"
 # test_real is upstream's full-device baseline. V2.5 shipped five stale assertions
 # that no longer match the rewritten foreground/offline paths, so it is compiled

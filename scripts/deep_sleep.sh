@@ -209,17 +209,56 @@ ds_dumpsys_awake() {
     return 2
 }
 
+# 主守护 /dev tmpfs 状态提示读取（只读无副作用，零 subshell fork）。
+ds_daemon_hint_read() {
+    local _mt _now _k _v _sf
+    _dh_fresh=0
+    _dh_screen=""
+    _dh_chg=""
+    _dh_pid=""
+    _dh_game=""
+    _dh_fg=""
+    _sf=$DS_STATUS
+    [ "$_sf" = "$CONF_DIR/run/status" ] && [ -r /dev/soc_freqcap/status ] && _sf=/dev/soc_freqcap/status
+    [ -r "$_sf" ] || return 1
+    while IFS='=' read -r _k _v; do
+        case "$_k" in
+            screen)   _dh_screen=$_v ;;
+            chg)      _dh_chg=$_v ;;
+            pid)      _dh_pid=$_v ;;
+            game_pkg) _dh_game=$_v ;;
+            fg)       _dh_fg=$_v ;;
+        esac
+    done < "$_sf"
+    case "$_dh_pid" in
+        ''|*[!0-9]*) return 0 ;;
+    esac
+    [ -d "/proc/$_dh_pid" ] || return 0
+    _mt=$(stat -L -c %Y "$_sf" 2>/dev/null || stat -c %Y "$_sf" 2>/dev/null)
+    case "$_mt" in
+        ''|*[!0-9]*) return 0 ;;
+    esac
+    _now=$(now)
+    [ $((_now - _mt)) -le "${DS_HINT_MAX_AGE:-90}" ] && _dh_fresh=1
+    return 0
+}
+
 ds_screen_on() {
     local n t
+    t=$(now)
     if [ "$ds_scr_ok" = "1" ]; then
         n="$(ds_screen_node)"
         case "$n" in
             on)  ds_scr_bad=0; return 0 ;;
             off)
-                t=$(now)
                 # 刚对不上过：先按亮屏放过一分钟，别在两次复核之间反复进出深睡
                 [ "$t" -lt "$ds_scr_hold" ] && return 0
-                [ $((t - ds_scr_checked)) -lt 60 ] && return 1
+                ds_daemon_hint_read
+                if [ "$_dh_fresh" = "1" ] && { [ "$_dh_screen" = "off" ] || [ "$_dh_screen" = "deep" ]; }; then
+                    [ $((t - ds_scr_checked)) -lt 180 ] && return 1
+                else
+                    [ $((t - ds_scr_checked)) -lt 60 ] && return 1
+                fi
                 ds_scr_checked=$t
                 ds_dumpsys_awake
                 if [ $? -eq 0 ]; then
@@ -236,6 +275,16 @@ ds_screen_on() {
                 ;;
         esac
     fi
+    ds_daemon_hint_read
+    if [ "$_dh_fresh" = "1" ]; then
+        case "$_dh_screen" in
+            on) return 0 ;;
+            off|deep)
+                [ $((t - ds_scr_checked)) -lt 180 ] && return 1
+                ;;
+        esac
+    fi
+    ds_scr_checked=$t
     ds_dumpsys_awake
     case $? in 0) return 0 ;; *) return 1 ;; esac
 }
@@ -246,17 +295,21 @@ ds_screen_on() {
 # DS_POWER_DIR 只给台架替换路径用；线上就是 /sys/class/power_supply。
 DS_POWER_DIR=${DS_POWER_DIR:-/sys/class/power_supply}
 ds_charging() {
-    local d t o s
+    local d t o s _cr
+    _cr=$(printf '\r')
     for d in "$DS_POWER_DIR"/*; do
         [ -r "$d/online" ] || continue
-        t="$(cat "$d/type" 2>/dev/null)"
+        t=""; [ -r "$d/type" ] && IFS= read -r t < "$d/type" 2>/dev/null
+        t=${t%"$_cr"}
         [ "$t" = "Battery" ] && continue
-        o="$(cat "$d/online" 2>/dev/null)"
+        o=""; IFS= read -r o < "$d/online" 2>/dev/null
+        o=${o%"$_cr"}
         [ "$o" = "1" ] && return 0
     done
     s=""
     [ -r "$DS_POWER_DIR/battery/status" ] \
-        && s="$(tr -d '\r\n' < "$DS_POWER_DIR/battery/status" 2>/dev/null)"
+        && IFS= read -r s < "$DS_POWER_DIR/battery/status" 2>/dev/null
+    s=${s%"$_cr"}
     case "$s" in
         Charging|Full|charging|full) return 0 ;;
     esac
@@ -309,11 +362,9 @@ ds_alarm_soon() {
 # （典型是熄屏挂机），这时压 Doze 会把游戏挂死，也会让系统的 idle 统计
 # 把这段算成待机。
 ds_game_active() {
-    local gp fgv
-    [ -f "$DS_STATUS" ] || return 1
-    gp="$(awk -F= '$1=="game_pkg" { print $2; exit }' "$DS_STATUS" 2>/dev/null)"
-    fgv="$(awk -F= '$1=="fg" { print $2; exit }' "$DS_STATUS" 2>/dev/null)"
-    [ -n "$gp" ] && [ "$gp" != "-" ] && [ "$gp" = "$fgv" ]
+    local _dh_fresh _dh_screen _dh_chg _dh_pid _dh_game _dh_fg
+    ds_daemon_hint_read || return 1
+    [ -n "$_dh_game" ] && [ "$_dh_game" != "-" ] && [ "$_dh_game" = "$_dh_fg" ]
 }
 
 # ============================ 配置 ============================================

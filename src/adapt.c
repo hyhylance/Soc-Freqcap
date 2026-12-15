@@ -22,7 +22,7 @@ static char g_cap_path[192]  = "/sys/class/power_supply/battery/capacity";
 /* 温度 zone 路径缓存：thermal 目录一开机就固定，没必要每 5 秒
  * opendir + 87 个 zone × 2 次 open/read。启动扫一次，读失败再重扫。 */
 #define MAX_THERMAL 128
-static char g_thm_paths[MAX_THERMAL][256];
+static char g_thm_paths[MAX_THERMAL][460];
 static int  g_thm_n;
 static int  g_thm_scanned;
 
@@ -96,7 +96,8 @@ static int thermal_scan(void) {
     struct dirent *e;
     while ((e = readdir(d)) && g_thm_n < MAX_THERMAL) {
       if (strncmp(e->d_name, "thermal_zone", 12)) continue;
-      char type[64], path[256];
+      char type[64], path[460];
+      if (strlen(g_thm_dir) + strlen(e->d_name) + 6 >= sizeof path) continue;
       snprintf(path, sizeof path, "%s/%s/type", g_thm_dir, e->d_name);
       if (!read_str(path, type, sizeof type)) continue;
       type[strcspn(type, "\r\n")] = 0;

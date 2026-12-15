@@ -6,7 +6,8 @@ static int sf_kt_fixture(const char *dir, const char *name, const char *value) {
 }
 
 static int sf_ktune_checks(const char *dir) {
-  struct policy pol[2] = {{0}};
+  struct policy pol[2];
+  memset(pol, 0, sizeof pol);
   if (strlen(dir) + sizeof "/policy6" > sizeof pol[0].dir) return 2;
   snprintf(pol[0].dir, sizeof pol[0].dir, "%s/policy0", dir);
   snprintf(pol[1].dir, sizeof pol[1].dir, "%s/policy6", dir);

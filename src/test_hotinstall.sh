@@ -37,7 +37,7 @@ echo "== 正常热安装 =="
 runhot
 ok "$(cat "$T/calls")" "restart" "没有 pause 时调用 restart（等旧实例退出再起新版）"
 ok "$(cat "$T/ds" 2>/dev/null)" "ds" "深睡开关开着时按新脚本重新拉起"
-ok "$(grep -c '热安装完成' "$T/out")" "1" "安装输出里说明已热安装完成"
+ok "$(grep -c '热安装脚本已完成' "$T/out")" "1" "安装输出里说明已热安装完成"
 
 echo "== 暂停状态 =="
 touch "$T/data/pause"

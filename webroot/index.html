@@ -4159,6 +4159,18 @@ function boot() {
       store.ready = true;
       renderAll();
       if (route.tab === 'apps') refreshApps();
+      var lastVisRefresh = 0;
+      document.addEventListener('visibilitychange', function () {
+        if (document.hidden || DEMO || !store.ready) return;
+        var now = Date.now();
+        if (now - lastVisRefresh < 400) return;
+        lastVisRefresh = now;
+        pollStatus();
+        pollLive();
+        if (uncertain) reconcileUncertain();
+        if (socFeatures && route.adv === 'aitune') socFeatures.refreshAiMode();
+        refreshDozeState();
+      });
       setInterval(pollStatus, 2000);
       setInterval(pollLive, 5000);
       setInterval(function () {

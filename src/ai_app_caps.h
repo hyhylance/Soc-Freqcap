@@ -26,7 +26,7 @@ struct ai_app_table {
 };
 
 /* Same ASCII package contract as api.sh, with a byte limit. No process suffixes. */
-static int ai_app_valid_pkg(const char *s, size_t n) {
+static inline int ai_app_valid_pkg(const char *s, size_t n) {
   int dot = 0;
   if (!n || n >= AI_APP_CAPS_PKG_LEN || s[0] == '.' || s[n - 1] == '.') return 0;
   for (size_t i = 0; i < n; i++) {
@@ -40,7 +40,7 @@ static int ai_app_valid_pkg(const char *s, size_t n) {
   return dot;
 }
 
-static int ai_app_parse_line(const char *s, size_t n, struct ai_app_row *out) {
+static inline int ai_app_parse_line(const char *s, size_t n, struct ai_app_row *out) {
   if (n && s[n - 1] == '\r') n--;  /* accept CRLF files */
   const char *eq = memchr(s, '=', n), *end = s + n;
   if (!eq || !ai_app_valid_pkg(s, (size_t)(eq - s))) return 0;
@@ -66,13 +66,13 @@ static int ai_app_parse_line(const char *s, size_t n, struct ai_app_row *out) {
   return 1;
 }
 
-static struct ai_app_cap ai_app_lookup(const struct ai_app_table *t, const char *fg) {
+static inline struct ai_app_cap ai_app_lookup(const struct ai_app_table *t, const char *fg) {
   if (fg && *fg) for (size_t i = 0; i < t->count; i++)
     if (!strcmp(fg, t->rows[i].pkg)) return t->rows[i].cap;
   return (struct ai_app_cap){0};
 }
 
-static int ai_app_read(FILE *f, struct ai_app_table *t) {
+static inline int ai_app_read(FILE *f, struct ai_app_table *t) {
   /* Read complete bounded lines, including embedded NULs (which invalidate the line). */
   char line[AI_APP_CAPS_PKG_LEN + 16];
   size_t size = 0, len = 0;
@@ -100,14 +100,14 @@ static int ai_app_read(FILE *f, struct ai_app_table *t) {
   return !ferror(f);
 }
 
-static int ai_app_same_stamp(const struct stat *a, const struct stat *b) {
+static inline int ai_app_same_stamp(const struct stat *a, const struct stat *b) {
   return a->st_dev == b->st_dev && a->st_ino == b->st_ino && a->st_size == b->st_size &&
          a->st_mtim.tv_sec == b->st_mtim.tv_sec && a->st_mtim.tv_nsec == b->st_mtim.tv_nsec &&
          a->st_ctim.tv_sec == b->st_ctim.tv_sec && a->st_ctim.tv_nsec == b->st_ctim.tv_nsec;
 }
 
 /* No symlinks, no writes. Cache both valid and invalid snapshots; retry a racing rename. */
-static void ai_app_load(struct ai_app_table *t, const char *path) {
+static inline void ai_app_load(struct ai_app_table *t, const char *path) {
   struct stat before, after;
   if (lstat(path, &before) || !S_ISREG(before.st_mode)) goto unavailable;
   if (t->cached && ai_app_same_stamp(&before, &t->stamp)) return;
@@ -139,13 +139,13 @@ unavailable:
   t->cached = 0;
 }
 
-static int ai_app_nonzero(struct ai_app_cap c) { return c.big || c.other || c.gpu; }
-static int ai_app_equal(struct ai_app_cap a, struct ai_app_cap b) {
+static inline int ai_app_nonzero(struct ai_app_cap c) { return c.big || c.other || c.gpu; }
+static inline int ai_app_equal(struct ai_app_cap a, struct ai_app_cap b) {
   return a.big == b.big && a.other == b.other && a.gpu == b.gpu;
 }
 
 /* A real eligible OPP can only reduce a known base ceiling. Never close the floor window. */
-static long ai_app_min_target(long base, long opp, long floor) {
+static inline long ai_app_min_target(long base, long opp, long floor) {
   return base > 0 && floor > 0 && opp > floor && opp < base ? opp : base;
 }
 
