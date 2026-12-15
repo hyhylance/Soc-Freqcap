@@ -805,7 +805,7 @@ window.addEventListener('error', function (e) {
     <h1 id="pageTitle">Soc智能限频</h1>
     <div class="appbar-s" id="pageSub">
       <span>梦笙Mess1on &amp; Ktwo ·</span>
-      <span class="verpill capsule" id="verPill">V2.6 Beta1</span>
+      <span class="verpill capsule" id="verPill">V2.6 Beta6</span>
     </div>
   </div>
   <button class="iconbtn" id="themeBtn" type="button" aria-label="切换主题">
@@ -1670,22 +1670,33 @@ function stateInfo(s) {
 }
 
 /* ── 概览 ───────────────────────────────────────────────── */
-var liveHz = 0;
+var liveHz = 0, lastPillSig = '', lastPauseIcon = null;
 
 function renderStatus() {
   var s = store.status || {};
   var info = stateInfo(s);
   var pill = $('#statusPill');
   pill.className = 'pill capsule ' + info.cls;
-  $('#statusText').textContent = info.t;
-  $('#statusPid').textContent = s.pid ? 'PID ' + s.pid : (s.npkg ? s.npkg + ' 个游戏' : '');
+  var statusTxt = $('#statusText'), statusPid = $('#statusPid');
+  if (statusTxt.textContent !== info.t) statusTxt.textContent = info.t;
+  var pidTxt = s.pid ? 'PID ' + s.pid : (s.npkg ? s.npkg + ' 个游戏' : '');
+  if (statusPid.textContent !== pidTxt) statusPid.textContent = pidTxt;
   var pb = $('#pauseBtn');
   var pl = $('#pauseLbl'), pi = $('#pauseIco');
+  var isPlay = (s.safemode === '1' || s.paused === '1');
   var label = s.safemode === '1' ? '退出安全模式' : (s.paused === '1' ? '恢复' : '暂停');
-  if (pl) pl.textContent = label; else pb.textContent = label;
-  if (pi) pi.innerHTML = (s.safemode === '1' || s.paused === '1') ? CAP_PLAY_ICON : CAP_PAUSE_ICON;
+  if (pl) { if (pl.textContent !== label) pl.textContent = label; }
+  else if (pb.textContent !== label) pb.textContent = label;
+  if (pi && lastPauseIcon !== isPlay) {
+    lastPauseIcon = isPlay;
+    pi.innerHTML = isPlay ? CAP_PLAY_ICON : CAP_PAUSE_ICON;
+  }
   pb.disabled = !store.ready || DEMO || s.disabled === '1' || lifecycleBusy || (s.paused === '1' && s.alive === '1');
-  scheduleCapsules();
+  var pillSig = [info.t, info.cls, pidTxt, label, isPlay ? '1' : '0'].join('|');
+  if (pillSig !== lastPillSig) {
+    lastPillSig = pillSig;
+    scheduleCapsules();
+  }
   if (nativeBridge && typeof nativeBridge.setStatus === 'function' && !DEMO) nativeBridge.setStatus(info.t, info.cls);
 }
 
@@ -1736,9 +1747,16 @@ function renderMeter() {
   if (s.psib === '1' || num(s.psifrz, 0) === 1) msgs.push('CPU 排队偏高，已限速');
   if (s.bcut === '1') msgs.push('电量低，已切省电档');
   if (msgs.length) {
+    var msgTxt = '⚠ ' + msgs.join(' · ');
     note.hidden = false;
-    note.innerHTML = '';
-    note.appendChild(el('span', null, '⚠ ' + msgs.join(' · ')));
+    var sp = note.firstElementChild;
+    if (!sp || sp.tagName !== 'SPAN') {
+      note.innerHTML = '';
+      sp = el('span', null, msgTxt);
+      note.appendChild(sp);
+    } else if (sp.textContent !== msgTxt) {
+      sp.textContent = msgTxt;
+    }
   } else {
     note.hidden = true;
   }
@@ -2702,20 +2720,34 @@ function renderPolicy() {
   var box = $('#policyList');
   if (!box) return;
   var c = store.conf || {}, s = store.status || {};
-  /* 每 2 秒轮询都会重跑这里。整块重建会让四个标签每拍"闪一次"，
-     用户看到的就是隔几秒弹一下。值没变就不动 DOM。 */
+  /* 就地更新各行胶囊文案与样式，避免整卡清空重建引起首页高度与胶囊宽度跳动。 */
   var sig = [c.STRATEGY || '', s.fgsrc || '', c.GPU_BOOST_OFF || '', s.gbo || '', s.gbo_src || '', s.alive || '', s.ver || ''].join('|');
-  if (box.childElementCount && sig === lastPolicySig) return;
+  if (box.childElementCount === 4 && sig === lastPolicySig) return;
   lastPolicySig = sig;
-  box.innerHTML = '';
-  function item(label, value, cls) {
-    var t = el('span', 'tag capsule' + (cls ? ' ' + cls : ''), value);
-    box.appendChild(makeRow(label, null, t));
+  var items = [
+    ['调度策略', c.STRATEGY === 'smart' ? '智能' : '固定封顶', ''],
+    ['前台来源', s.fgsrc && s.fgsrc !== 'none' ? s.fgsrc : '未上报', 'off'],
+    ['禁止 GPU Boost', boostStatus(), s.gbo === 'active' ? '' : 'off'],
+    ['守护', s.ver ? 'V' + s.ver : '—', 'off']
+  ];
+  if (box.childElementCount !== items.length) {
+    box.innerHTML = '';
+    items.forEach(function (it) {
+      var t = el('span', 'tag capsule' + (it[2] ? ' ' + it[2] : ''), it[1]);
+      box.appendChild(makeRow(it[0], null, t));
+    });
+    fitCapsules(box);
+    return;
   }
-  item('调度策略', c.STRATEGY === 'smart' ? '智能' : '固定封顶');
-  item('前台来源', s.fgsrc && s.fgsrc !== 'none' ? s.fgsrc : '未上报', 'off');
-  item('禁止 GPU Boost', boostStatus(), s.gbo === 'active' ? '' : 'off');
-  item('守护', s.ver ? 'V' + s.ver : '—', 'off');
+  var tags = box.querySelectorAll('.tag');
+  var changed = false;
+  for (var i = 0; i < items.length; i++) {
+    var t = tags[i], wantCls = 'tag capsule' + (items[i][2] ? ' ' + items[i][2] : '');
+    if (!t) continue;
+    if (t.className !== wantCls) { t.className = wantCls; changed = true; }
+    if (t.textContent !== items[i][1]) { t.textContent = items[i][1]; changed = true; }
+  }
+  if (changed) fitCapsules(box);
 }
 
 function boostStatus() {

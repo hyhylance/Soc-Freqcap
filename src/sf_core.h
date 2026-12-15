@@ -50,7 +50,7 @@ int sf_test_pool_str(const uint8_t *p, size_t n, uint32_t idx, char *out, size_t
 #define SF_DATADIR "/data/adb/soc_freqcap"
 #endif
 #ifndef SF_VERSION
-#define SF_VERSION "2.6 Beta5"
+#define SF_VERSION "2.6 Beta6"
 #endif
 
 #define CPUFREQ "/sys/devices/system/cpu/cpufreq"
@@ -896,6 +896,7 @@ int fg_valid_pkg(const char *p);
 int fg_blacklisted(const char *p);
 int fg_read_push(const char *path, char *out, size_t n);
 int fg_from_app(char *out, size_t n);
+const char *fg_pick_src(int acc_ok, const char *acc_pkg, const char *sys_pkg);
 int foreground_pkg_throttled_ex(char *out, int force);
 int foreground_pkg_throttled(char *out);
 int ai_app_confirm_foreground(const char *fg);
@@ -910,6 +911,7 @@ int camera_hold_update(const char *fg);
 int screen_awake(void);
 void screen_state_init(void);
 int screen_sig_read(void);
+int screen_is_off_eval(int sig, int awake, int known, int force_check);
 int screen_is_off_now(int force_check);
 int screen_wake_seen(void);
 int boot_boost_active(void);

@@ -363,7 +363,8 @@ int focus_pkg_now(char *out) {
 struct ai_app_table g_ai_apps;
 enum ai_fg_evidence g_ai_fg_evidence;
 int g_fg_window_evidence, g_game_exit_evidence;
-int foreground_pkg(char *out) {
+static int foreground_pkg_ex(char *out, int *pending) {
+  if (pending) *pending = 0;
   g_ai_fg_evidence = AI_FG_UNKNOWN;
   g_fg_window_evidence = FG_WIN_UNKNOWN;
 #ifdef SF_TEST
@@ -381,18 +382,23 @@ int foreground_pkg(char *out) {
     return rc;
   }
   fg_ensure_worker();
-  if (g_fg_worker_on && !g_fg_inflight) {
-    g_fg_req_mask |= 1;
-    pthread_cond_signal(&g_fg_cond);
+  if (g_fg_worker_on) {
+    if (!g_fg_inflight) {
+      g_fg_req_mask |= 1;
+      pthread_cond_signal(&g_fg_cond);
+    }
     pthread_mutex_unlock(&g_fg_mu);
+    if (pending) *pending = 1;
     out[0] = 0;
     return -1;
   }
-  int fell_through = !g_fg_worker_on;
   pthread_mutex_unlock(&g_fg_mu);
-  if (!fell_through) { out[0] = 0; return -1; }
   return foreground_pkg_sync(out, &g_fg_window_evidence, &g_ai_fg_evidence);
 #endif
+}
+
+int foreground_pkg(char *out) {
+  return foreground_pkg_ex(out, NULL);
 }
 
 /* 前台探测节流 */
@@ -613,6 +619,12 @@ int fg_from_app(char *out, size_t n) {
   return fg_read_push(FG_ACC_FILE, out, n);
 }
 
+const char *fg_pick_src(int acc_ok, const char *acc_pkg, const char *sys_pkg) {
+  if (acc_ok >= 0 && acc_pkg && acc_pkg[0] && sys_pkg && sys_pkg[0] && !strcmp(acc_pkg, sys_pkg))
+    return "acc";
+  return "sys";
+}
+
 /* 带节流的前台探测。语义与 foreground_pkg 相同：0 = 拿到包名，-1 = 没拿到。 */
 int foreground_pkg_throttled_ex(char *out, int force) {
   g_ai_fg_evidence = AI_FG_UNKNOWN;
@@ -639,9 +651,13 @@ int foreground_pkg_throttled_ex(char *out, int force) {
       if (held || sys_game || is_game(c_pkg) || fg_launcher(c_pkg) || g_fast_ambig ||
           g_fast_black || (!fr && strcmp(fast, c_pkg))) {
         char chk[PKG_LEN] = {0};
-        if (!foreground_pkg(chk) && g_fg_window_evidence != FG_WIN_UNKNOWN) {
+        if (!foreground_pkg_ex(chk, NULL) && g_fg_window_evidence != FG_WIN_UNKNOWN) {
           snprintf(out, PKG_LEN, "%s", chk);
           g_game_exit_evidence = fg_window_confirms_exit(g_fg_window_evidence, chk);
+          snprintf(g_fg_src, sizeof g_fg_src, "%s", fg_pick_src(c_ok, c_pkg, chk));
+          snprintf(g_fg_cache, sizeof g_fg_cache, "%s", chk);
+          g_fg_cache_ok = 1;
+          g_fg_probed_at = mono_sec() ? mono_sec() : 1;
           return 0;
         }
         /* The current companion publishes a window snapshot. Legacy hints
@@ -664,8 +680,8 @@ int foreground_pkg_throttled_ex(char *out, int force) {
          only configured candidates using the existing 300 ms top-app cache. */
       g_ai_fg_evidence = AI_FG_UNKNOWN;
       if (ai_app_nonzero(ai_app_lookup(&g_ai_apps, c_pkg))) {
-        char fast[PKG_LEN];
-        if (!fg_top_app_fast(fast, sizeof fast) && !g_ai_fast_mixed && !strcmp(fast, c_pkg))
+        char fast2[PKG_LEN];
+        if (!fg_top_app_fast(fast2, sizeof fast2) && !g_ai_fast_mixed && !strcmp(fast2, c_pkg))
           g_ai_fg_evidence = AI_FG_INFERRED;
       }
       snprintf(out, PKG_LEN, "%s", c_pkg);
@@ -680,11 +696,22 @@ int foreground_pkg_throttled_ex(char *out, int force) {
     char fast[PKG_LEN];
     int fr = fg_top_app_fast(fast, sizeof fast);
     if (held || g_fast_ambig || g_fast_black || (fr == 0 && is_game(fast))) {
-      int rc = foreground_pkg(out);
+      int fg_pending = 0;
+      int rc = foreground_pkg_ex(out, &fg_pending);
       g_fg_probe_n++;
       if (!rc && g_fg_window_evidence != FG_WIN_UNKNOWN) {
         g_game_exit_evidence = fg_window_confirms_exit(g_fg_window_evidence, out);
+        snprintf(g_fg_cache, sizeof g_fg_cache, "%s", out);
+        g_fg_cache_ok = 1;
+        g_fg_probed_at = mono_sec() ? mono_sec() : 1;
         return 0;
+      }
+      if (!held && fg_pending && g_fg_cache_ok && g_fg_cache[0]) {
+        long age = mono_sec() - g_fg_probed_at;
+        if (age >= 0 && age < FG_FORCE_S) {
+          snprintf(out, PKG_LEN, "%s", g_fg_cache);
+          return 0;
+        }
       }
       if (held || g_fast_black || g_fast_ambig || (!fr && is_game(fast) && g_ai_fast_mixed)) return -1;
     }
@@ -737,14 +764,20 @@ int foreground_pkg_throttled_ex(char *out, int force) {
       return 0;
     }
   }
-  int rc = foreground_pkg(out);
+  int fg_pending = 0;
+  int rc = foreground_pkg_ex(out, &fg_pending);
   g_game_exit_evidence = !rc && fg_window_confirms_exit(g_fg_window_evidence, out);
   g_fg_probe_n++;
-  g_fg_probed_at = now ? now : 1;
   if (rc == 0) {
+    g_fg_probed_at = now ? now : 1;
     snprintf(g_fg_cache, sizeof g_fg_cache, "%s", out);
     g_fg_cache_ok = 1;
-  } else {
+  } else if (fg_pending && !held && g_fg_cache_ok && g_fg_cache[0] &&
+             g_fg_probed_at > 0 && now - g_fg_probed_at < FG_FORCE_S) {
+    snprintf(out, PKG_LEN, "%s", g_fg_cache);
+    return 0;
+  } else if (!fg_pending) {
+    g_fg_probed_at = now ? now : 1;
     g_fg_cache[0] = 0;
     g_fg_cache_ok = 0;
   }
@@ -864,7 +897,8 @@ int camera_hold_update(const char *fg) {
 
 /* 重算每个 policy 的封顶值。app_pct>0 = 四档统一；app_big/app_little>0 = */
 /* 屏幕是否亮着。异步 probe 避免 dumpsys power 阻塞主循环。 */
-int screen_awake(void) {
+static int screen_awake_ex(int *known) {
+  if (known) *known = 1;
 #ifdef SF_TEST
   return screen_awake_sync();
 #else
@@ -883,11 +917,16 @@ int screen_awake(void) {
       pthread_cond_signal(&g_scr_cond);
     }
     pthread_mutex_unlock(&g_scr_mu);
+    if (known) *known = 0;
     return 1; /* 异步结果到达前保守按亮屏处理 */
   }
   pthread_mutex_unlock(&g_scr_mu);
   return screen_awake_sync();
 #endif
+}
+
+int screen_awake(void) {
+  return screen_awake_ex(NULL);
 }
 
 /* 亮屏信号取值：blank 语义 0=亮、1=灭；backlight 语义 >0=亮、0=灭。 */
@@ -968,11 +1007,15 @@ int screen_sig_read(void) {
   return screen_value_on(read_num(g_scr_path), g_scr_invert);
 }
 
-/* ACTIVE 态判断是否已经熄屏。信号说灭时用 dumpsys 复核一次 */
-int screen_is_off_now(int force_check) {
-  int sig = screen_sig_read();
+/* 异步 dumpsys power 尚未返回时（known == 0）不计假归零，防止连续 3 次误禁背光节点。 */
+int screen_is_off_eval(int sig, int awake, int known, int force_check) {
+  if (sig > 0) {
+    g_scr_bad = 0;
+    return 0;
+  }
   if (sig == 0) {
-    if (screen_awake()) {
+    if (awake) {
+      if (!known) return 0;
       g_scr_bad++;
       log("WARN 亮屏信号说灭但系统仍 Awake（%d/3）", g_scr_bad);
       if (g_scr_bad >= 3 && g_scr_path[0]) {
@@ -985,9 +1028,21 @@ int screen_is_off_now(int force_check) {
     g_scr_bad = 0;
     return 1;
   }
-  if (sig < 0 && !force_check) return 0;   /* 暂时当亮屏，保守 */
   if (!force_check) return 0;
-  return screen_awake() ? 0 : 1;           /* 每 6 轮兜底校验一次 */
+  return (known && !awake) ? 1 : 0;
+}
+
+/* ACTIVE 态判断是否已经熄屏。信号说灭时用 dumpsys 复核一次 */
+int screen_is_off_now(int force_check) {
+  int sig = screen_sig_read();
+  if (sig > 0) {
+    g_scr_bad = 0;
+    return 0;
+  }
+  if (sig < 0 && !force_check) return 0;   /* 暂时当亮屏，保守 */
+  int known = 1;
+  int aw = screen_awake_ex(&known);
+  return screen_is_off_eval(sig, aw, known, force_check);
 }
 
 /* SCREEN_OFF 态是否已经亮屏。主判据是 sysfs；读不到时每 6 轮问一次 dumpsys。 */

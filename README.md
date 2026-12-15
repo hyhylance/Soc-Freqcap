@@ -5,13 +5,13 @@
 **按百分比给 CPU / GPU 封顶，进游戏自动交还系统**
 
 [![License](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/Version-V2.6%20Beta5-2f6bff.svg)](https://github.com/hyhylance/Soc-Freqcap/releases)
+[![Version](https://img.shields.io/badge/Version-V2.6%20Beta6-2f6bff.svg)](https://github.com/hyhylance/Soc-Freqcap/releases)
 [![Platform](https://img.shields.io/badge/Platform-Android%20%C2%B7%20arm64--v8a-3ddc84.svg)](#安装与使用)
 [![Root](https://img.shields.io/badge/Root-SukiSU%20%7C%20KernelSU%20%7C%20Magisk%20%7C%20APatch-orange.svg)](#安装与使用)
 
 适用于 SukiSU Ultra / KernelSU / Magisk / APatch 的系统调频模块，集成深度睡眠与独立 Android 控制端。
 
-版本：V2.6 Beta5
+版本：V2.6 Beta6
 
 原作：梦笙Mess1on & Ktwo ｜ Fork 维护：hyhylance　·　[下载发布](https://github.com/hyhylance/Soc-Freqcap/releases)　·　[安装与使用](#安装与使用)　·　[文档导航](#文档导航)　·　[许可](#许可)
 

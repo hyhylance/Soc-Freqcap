@@ -1,3 +1,10 @@
+## V2.6 Beta6 ｜ versionCode 26006（前后台稳态、首页零跳动与实机深修版）
+
+- **消除无障碍前台来源 `acc`/`sys` 震荡与空包名闪烁**：在 `src/sf_fg.c` 中新增 `fg_pick_src()` 与异步探测 pending 状态区分，当无障碍 `fg_acc` 与系统 `dumpsys window displays` 结果一致时保持 `fgsrc=acc`（不再因每两拍异步消费 `g_disp_done` 而来回覆盖为 `sys`）；非游戏退回态在后台异步探测飞行期间保留新鲜前台缓存，避免每 2 秒闪断成 `-` 并打断智能学习会话。
+- **修复熄屏信号异步竞态误报警**：为 `screen_awake()` 补充 `known` 完成标记并通过 `screen_is_off_eval()` 判定，未等到 `dumpsys power` 异步结果前不累计 `g_scr_bad` 误报，亮屏时清零计数，防止 `panel0-backlight/brightness` 锁屏瞬间被连续 3 次误判并永久禁用。
+- **修复 `caps_patrol_ex()` 与 `msm_performance` 写入同步脱节**：当智能模式初次写 CPU 上限返回 `CAP_SETTLING` 并在下一拍回读达到 `cur == want` 时，同步检查并补调 `be_apply_max()`；`msm_apply()` 在检测到外部接管并提前返回前先刷新 `msm.owned.saved`，避免残留过期核记录。
+- **首页零跳动与原生顶栏稳态优化**：`webroot/index.html` 将「当前策略」卡片（`renderPolicy()`）、状态栏图标与 `#notice` 改为就地更新 DOM 文案/样式（仅在胶囊内容实际变更时局部调用 `fitCapsules()`），并同步静态占位版本号为 `V2.6 Beta6`；`MainActivity.kt` 为顶栏状态文本增加单行省略约束与状态去重，消除 `TopBar` 重排抖动。
+
 ## V2.6 Beta5 ｜ versionCode 26005（架构模块化、智能帧率闭环与稳定性升级）
 
 - **守护进程模块化与零告警清理**：将 `src/socfreqd.c` 拆分为 `src/sf_core.h` 与 `sf_sys`/`sf_journal`/`sf_backend`/`sf_gpu`/`sf_fsm`/`sf_fg`/`sf_caps`/`sf_cli` 8 个职责模块；删除废弃的 `cpu_min_to_floor` / `floor_*` 等死代码与冗余 `kgsl_pwr_extras`，修正数组越界与未用结果等主机 C 编译告警。

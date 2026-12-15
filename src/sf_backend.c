@@ -491,7 +491,10 @@ static void msm_apply(struct policy *p, long want) {
     int c = cpus[i];
     if (!seen[c] || rows[c].until ||
         (!rows[c].owned && cur[c] > 0 && cur[c] < want) ||
-        (rows[c].owned && rows[c].before > 0 && want > rows[c].before)) return;
+        (rows[c].owned && rows[c].before > 0 && want > rows[c].before)) {
+      if (memcmp(rows, g_msm_entries, sizeof rows) != 0) msm_owned_save(rows);
+      return;
+    }
   }
   for (int i = 0; i < nc; i++) {
     int c = cpus[i];

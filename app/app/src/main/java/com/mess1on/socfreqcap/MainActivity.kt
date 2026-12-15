@@ -58,6 +58,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.onSizeChanged
@@ -218,7 +219,9 @@ class MainActivity : ComponentActivity() {
                     "warn" -> Level.WARN
                     else -> Level.OK
                 }
-                ui = ui.copy(status = label, level = level)
+                if (ui.status != label || ui.level != level) {
+                    ui = ui.copy(status = label, level = level)
+                }
             }
         }
     }
@@ -529,7 +532,13 @@ private fun TopBar(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     StatusDot(statusColor, 6)
                     Spacer(Modifier.width(5.dp))
-                    Text(state.status, color = Miuix.text2(dark), fontSize = 10.sp)
+                    Text(
+                        state.status,
+                        color = Miuix.text2(dark),
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
             GlassIconButton("↻", dark, backdrop) { onAction(Action.Reload) }

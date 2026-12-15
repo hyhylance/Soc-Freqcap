@@ -3335,6 +3335,22 @@ sf_algo_tests:
     unlink(mp);
     g_msm_ok = save_ok; g_npol = save_npol;
     memcpy(g_msm_max_path, save_path, sizeof g_msm_max_path);
+
+    sf_check(!strcmp(fg_pick_src(1, "com.mess1on.socfreqcap", "com.mess1on.socfreqcap"), "acc") &&
+             !strcmp(fg_pick_src(0, "com.mess1on.socfreqcap", "com.mess1on.socfreqcap"), "acc") &&
+             !strcmp(fg_pick_src(1, "com.mess1on.socfreqcap", "com.tencent.tmgp.sgame"), "sys") &&
+             !strcmp(fg_pick_src(-1, "", "com.mess1on.socfreqcap"), "sys"),
+             "fg_pick_src: 无障碍与系统窗口一致时保持 acc，覆盖或失效时切回 sys", NULL);
+
+    sf_check(screen_is_off_eval(1, 1, 1, 0) == 0 &&
+             screen_is_off_eval(0, 1, 0, 0) == 0 &&
+             screen_is_off_eval(0, 1, 0, 0) == 0 &&
+             screen_is_off_eval(0, 1, 0, 0) == 0 &&
+             screen_is_off_eval(0, 0, 1, 0) == 1 &&
+             screen_is_off_eval(-1, 0, 0, 1) == 0 &&
+             screen_is_off_eval(-1, 0, 1, 1) == 1 &&
+             screen_is_off_eval(1, 1, 1, 0) == 0,
+             "screen_is_off_eval: 异步 dumpsys 未完成时不误计假归零", NULL);
   }
 
   sf_test_smart_audit();

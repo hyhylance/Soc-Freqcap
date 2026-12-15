@@ -1342,6 +1342,9 @@ void caps_patrol_ex(int force, unsigned ai_groups) {
       g_pol[i].unreach_cap = 0;
       g_pol[i].unreach_got = 0;
       g_pol[i].unreach_at = 0;
+      if (cpu_cap_owned(&g_pol[i], cur) && g_pol[i].be != CAP_BE_SYSFS &&
+          g_pol[i].be_last != want)
+        be_apply_max(&g_pol[i], want);
       continue;
     }
     int result = cpu_cap_write(&g_pol[i], path, cur, want);
