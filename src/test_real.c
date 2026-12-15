@@ -806,7 +806,7 @@ static void sf_test_walt_follow(void) {
 
 /* Beta9 的窄口验收：只用临时文件，不启动守护，也不写系统节点。 */
 static int sf_beta9_checks(const char *dir) {
-  char node[320], other[320], journal[320];
+  char node[256], other[256], journal[320];
   if (snprintf(node, sizeof node, "%s/rate", dir) >= (int)sizeof node ||
       snprintf(other, sizeof other, "%s/platform", dir) >= (int)sizeof other ||
       snprintf(journal, sizeof journal, "%s/ktune.saved", dir) >= (int)sizeof journal)
@@ -846,7 +846,7 @@ static int sf_beta9_checks(const char *dir) {
            !lim_opp_safe(&p, 2000000, 1850000, 1850000),
            "仅浅收真实频点，不低于原帽 90% 或挤住最低频", NULL);
 
-  char max_path[384], min_path[384];
+  char max_path[320], min_path[320];
   snprintf(max_path, sizeof max_path, "%s/scaling_max_freq", dir);
   snprintf(min_path, sizeof min_path, "%s/scaling_min_freq", dir);
   if (write_text_file(max_path, "2400000\n") || write_text_file(min_path, "1500000\n")) return 2;
@@ -1197,7 +1197,7 @@ static int sf_beta9_checks(const char *dir) {
            msm_release_plan(msm_rows, msm_cur, msm_seen, msm_cmd, sizeof msm_cmd, msm_selected) == 1 &&
            !strcmp(msm_cmd,"0:2400000") && !msm_rows[1].owned && msm_rows[3].owned,
            "MSM 只撤仍属模块的 CPU，略过厂商改值、未触碰和待确认项", NULL);
-  char hand[384];
+  char hand[320];
   snprintf(hand, sizeof hand, "%s/handback-fake", dir);
   if (write_text_file(hand, "900\n")) return 2;
   struct cap_record hand_row = {.before=900,.previous=900,.wanted=500,.settle_until=mono_ms()+CAP_SETTLE_MS};
