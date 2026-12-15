@@ -1621,7 +1621,7 @@ void hand_back_full(const char *why) {
 
 /* 游戏解锁路径的日志文案保持稳定：外部脚本按这一行判断解锁是否生效。 */
 void unlock_game(void) {
-  char why[PKG_LEN + 24];
+  char why[PKG_LEN + 64];
   snprintf(g_reason, sizeof g_reason, "game");
   snprintf(g_state, sizeof g_state, "game");   /* freeze normal writers before release */
   snprintf(why, sizeof why, "检测到游戏，开始交还系统: %s", g_game);

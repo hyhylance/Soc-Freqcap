@@ -130,7 +130,11 @@ void logf_(const char *fmt, ...) {
       close(g_logfd);
       g_logfd = -1;
       log_open();
-      if (g_logfd >= 0) { ssize_t wlog = write(g_logfd, "[log] 文件被替换，已重新接管\n", 46); (void)wlog; }
+      if (g_logfd >= 0) {
+        static const char kLogTakeover[] = "[log] 文件被替换，已重新接管\n";
+        ssize_t wlog = write(g_logfd, kLogTakeover, sizeof kLogTakeover - 1);
+        (void)wlog;
+      }
     }
   }
   log_trim();
@@ -700,8 +704,9 @@ static int ovr_policies(struct policy *out) {
       const char *p2 = strrchr(cut, '/');
       base = p2 ? p2 + 1 : cut;
     }
-    snprintf(out[n].dir, sizeof out[n].dir, "%s", ovr_dir[i]);
-    snprintf(out[n].name, sizeof out[n].name, "%s", base);
+    if (strlen(ovr_dir[i]) >= sizeof out[n].dir) continue;
+    memcpy(out[n].dir, ovr_dir[i], strlen(ovr_dir[i]) + 1);
+    snprintf(out[n].name, sizeof out[n].name, "%.*s", (int)(sizeof out[n].name - 1), base);
     out[n].pol_no = policy_index(out[n].dir);
     snprintf(path, sizeof path, "%s/cpuinfo_max_freq", out[n].dir);
     out[n].hw_max = read_num(path);
@@ -728,8 +733,11 @@ int detect_policies_raw(struct policy *out) {
   struct dirent *e;
   while ((e = readdir(d)) && n < MAX_POLICY) {
     if (strncmp(e->d_name, "policy", 6)) continue;
-    snprintf(out[n].dir, sizeof out[n].dir, "%s/%s", CPUFREQ, e->d_name);
-    snprintf(out[n].name, sizeof out[n].name, "%s", e->d_name);
+    if (strlen(e->d_name) >= sizeof out[n].name ||
+        strlen(CPUFREQ) + 1 + strlen(e->d_name) >= sizeof out[n].dir)
+      continue;
+    snprintf(out[n].dir, sizeof out[n].dir, "%s/%.*s", CPUFREQ, (int)(sizeof out[n].name - 1), e->d_name);
+    snprintf(out[n].name, sizeof out[n].name, "%.*s", (int)(sizeof out[n].name - 1), e->d_name);
     /* policy 号直接从目录名取，别用数组下标：下标会随目录顺序变 */
     out[n].pol_no = atoi(e->d_name + 6);
     snprintf(path, sizeof path, "%s/cpuinfo_max_freq", out[n].dir);

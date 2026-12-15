@@ -728,7 +728,7 @@ static void sf_test_app_categories(void) {
    用假 sysfs 跑真实的 walt_follow_apply，不复制一份逻辑去测。 */
 static void sf_test_walt_follow(void) {
   printf("\n== WALT 节点跟随（GOV_WALT_FOLLOW）==\n");
-  char root[192], p0[256], wdir[300], gp[340], rp[360], hp[360];
+  char root[96], p0[128], wdir[160], gp[192], rp[200], hp[200];
 
   snprintf(root, sizeof root, "%s/sf_walt_test", sf_test_tmp());
   snprintf(p0, sizeof p0, "%s/policy0", root);
@@ -1529,7 +1529,7 @@ int sf_test_main(void) {
   {
     /* 频点表读的是真文件：造一份 sysfs 形态的目录，直接跑守护里的函数，
        而不是把 window_floor 抄一份，抄的那份验证不了线上行为。 */
-    char root[192], pdir[256], fp[320];
+    char root[96], pdir[128], fp[256];
     int built = 0;
     snprintf(root, sizeof root, "%s/sf_window_test", sf_test_tmp());
     snprintf(pdir, sizeof pdir, "%s/policy0", root);
@@ -3274,7 +3274,7 @@ sf_algo_tests:
              "msm_performance: 自动覆盖校验要求簇内全部核心出现在表中", NULL);
 
     int save_ok = g_msm_ok, save_npol = g_npol;
-    char save_path[sizeof g_msm_max_path], mp[256];
+    char save_path[sizeof g_msm_max_path], mp[sizeof g_msm_max_path];
     memcpy(save_path, g_msm_max_path, sizeof save_path);
     snprintf(mp, sizeof mp, "%s/sf_msm_scalar_%d", sf_test_tmp(), (int)getpid());
     write_text_file(mp, "0\n");
