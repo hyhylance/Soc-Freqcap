@@ -422,16 +422,38 @@ echo "== 13 输出管道断了不能死 =="
 # 这一条测的是：收到 SIGPIPE 只记一笔，然后继续跑到它本来该去的地方。
 : > "$D/socfreqd.log"
 : > "$SEQ"; echo 0 > "$T/cnt"; echo 0 > "$T/tnow"
+rm -f "$T/in_getevent" "$T/go13"
+cat > "$B/getevent" <<'EOF'
+#!/bin/sh
+case "$1" in
+  -le|-ie|-pe) exit 1 ;;
+esac
+: > "$T/in_getevent"
+_w=0
+while [ ! -f "$T/go13" ] && [ "$_w" -lt 100 ]; do
+  /bin/sleep 0.05
+  _w=$((_w + 1))
+done
+exit 0
+EOF
+chmod +x "$B/getevent"
 env SOCFREQ_DATA_DIR="$D" T="$T" SEQ="$SEQ" FROZENDATE=1 PATH="$B:$ORIG_PATH" \
   sh "$M/action.sh" > "$T/out13" 2>&1 &
 _P13=$!
-/bin/sleep 1                       # 让它先进入读数循环（这里必须用真 sleep）
+_w=0
+while [ ! -f "$T/in_getevent" ] && [ "$_w" -lt 100 ]; do
+  /bin/sleep 0.05
+  _w=$((_w + 1))
+done
 kill -PIPE "$_P13" 2>/dev/null     # 模拟管理器把读端关掉
+/bin/sleep 0.1
+: > "$T/go13"
 wait "$_P13" 2>/dev/null
 LOG=$(cat "$D/socfreqd.log" 2>/dev/null)
 ok "$(has "$LOG" "输出管道已断")" "yes" "SIGPIPE 只记一行日志"
 ok "$(has "$LOG" "空转：")" "yes" "记完之后继续跑到下一个判据（没被管道打死）"
 ok "$(has "$LOG" "结束 rc=141")" "no" "收尾码不能是 141（那是被 SIGPIPE 打死）"
+rm -f "$T/in_getevent" "$T/go13"
 
 echo
 if [ "$fail" -eq 0 ]; then echo "音量键台架：全部通过 ($pass)"; else echo "音量键台架：$fail 项失败 / $pass 项通过"; fi
