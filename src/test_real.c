@@ -3352,13 +3352,14 @@ sf_algo_tests:
              screen_is_off_eval(1, 1, 1, 0) == 0,
              "screen_is_off_eval: 异步 dumpsys 未完成时不误计假归零", NULL);
 
-    long hold = 0; int pp = -1, ppn = 0, ps = 0;
+    long hold = 0, hmid = 0; int pp = -1, ppn = 0, ps = 0, pmid = 0, pm = -1, pmn = 0;
     ps = smart_prime_eval(ps, 5, 88, 1000, &hold, &pp, &ppn);
     sf_check(ps == 0 && hold == 0,
              "smart_prime_eval: 小核 88% 尖峰而超大核空闲时保持钳位不锯齿解锁", NULL);
-    ps = smart_prime_eval(ps, 10, 95, 2000, &hold, &pp, &ppn);
-    sf_check(ps == 0 && hold == 0,
-             "smart_prime_eval: 单核 95% 尖峰但超大核仅 10% 时仍保持钳位", NULL);
+    ps = smart_prime_eval(ps, 4, 95, 2000, &hold, &pp, &ppn);
+    pmid = smart_prime_eval(0, 10, 95, 2500, &hmid, &pm, &pmn);
+    sf_check(ps == 0 && hold == 0 && pmid == 1,
+             "smart_prime_eval: 单核 95% 尖峰但超大核未达 15% 时不直接解锁 -1", NULL);
     ps = smart_prime_eval(ps, 18, 92, 3000, &hold, &pp, &ppn);
     sf_check(ps == -1 && hold == 11000,
              "smart_prime_eval: 超大核 >=15% 且峰 >=90% 时解锁并建立 8s 保持窗", NULL);

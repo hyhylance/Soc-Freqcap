@@ -1228,7 +1228,7 @@ int smart_prime_eval(int cur, int prime_busy, int core_peak,
     return cur;
   }
   int next = smart_prime_confirm(cur, raw, pend, pend_n);
-  if (next >= 0 && cur >= 0 && next < cur && hold_until_ms)
+  if (next >= 0 && (cur < 0 || next < cur) && hold_until_ms)
     *hold_until_ms = 0;
   return next;
 }
