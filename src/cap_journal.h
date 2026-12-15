@@ -20,6 +20,7 @@ void cap_restore_saved(void);
 int cap_restore_pending(const char *path);
 void cap_release_walt(void);
 int floor_apply_tracked(const char *path, long cur, long want);
+int cap_restore_stage(const struct cap_record *r);
 void cap_release_remaining(int floors);
 #endif
 
@@ -168,7 +169,7 @@ static int cap_record_is_walt(const struct cap_record *r) {
   return leaf && (!strcmp(leaf, "/rtg_boost_freq") || !strcmp(leaf, "/hispeed_cond_freq"));
 }
 
-static int cap_restore_stage(const struct cap_record *r) {
+int cap_restore_stage(const struct cap_record *r) {
   return cap_record_is_walt(r) ? 0 : cap_record_is_floor(r) ? 2 : 1;
 }
 

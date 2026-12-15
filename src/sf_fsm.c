@@ -362,7 +362,7 @@ void night_tick(int screen_on, long now) {
 
 /* 热趋势与 App 发热。 */
 static int g_tr_c, g_tr_ts, g_tr_slope;
-static struct { unsigned hash; int score; long day; } g_hot[16];
+struct sf_hot_slot g_hot[16];
 
 int g_hot_loaded;
 
