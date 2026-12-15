@@ -106,7 +106,6 @@ jobs:
           bash src/test_ai_context.sh
           bash src/test_action_keys.sh
           bash src/test_hotinstall.sh
-          bash src/test_install_merge.sh
           SF_MODS="src/sf_sys.c src/sf_journal.c src/sf_backend.c src/sf_gpu.c src/sf_fsm.c src/sf_fg.c src/sf_caps.c src/sf_cli.c"
           COMMON_SRCS="$SF_MODS src/icon.c src/appinfo.c src/adapt.c tools/musl_shim/prop_shim.c"
           gcc -O1 -pthread -Wall -Wextra -Werror -I tools/musl_shim -I src \

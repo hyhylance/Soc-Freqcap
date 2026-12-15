@@ -169,7 +169,7 @@ run_act() {
       PATH="${USE_PATH:-$B:$ORIG_PATH}" $2 \
     sh "$M/action.sh" >> "$T/out" 2>&1 &
   _p=$!
-  ( sleep 45; kill -9 "$_p" 2>/dev/null ) &
+  ( /bin/sleep 45 & _sp=$!; trap 'kill "$_sp" 2>/dev/null; exit 0' TERM INT; wait "$_sp" 2>/dev/null && kill -9 "$_p" 2>/dev/null ) >/dev/null 2>&1 </dev/null &
   _w=$!
   # wait 一定要在当前 shell 里等。写成 _st=$(wait $_p; echo $?) 的话，
   # 命令替换开的是子 shell，子 shell 里这个 pid 不是它的子进程，
@@ -255,6 +255,9 @@ ok "$(has "$OUT" "确认执行")" "no" "只读项不该有二次确认"
 
 echo "== 5 改动项：确认超时 = 取消 =="
 # 音量＋ ×3 → 第 4 项（CPU +5%），音量－ 选中，然后确认阶段什么都不按
+sed -i 's/^CPU_PCT_BIG=.*/CPU_PCT_BIG=65/; s/^CPU_PCT_MID2=.*/CPU_PCT_MID2=65/;
+        s/^CPU_PCT_MID=.*/CPU_PCT_MID=65/;  s/^CPU_PCT_LITTLE=.*/CPU_PCT_LITTLE=65/;
+        s/^GPU_PCT=.*/GPU_PCT=45/' "$D/socfreq.conf"
 ok "$(grep -c '^CPU_PCT_BIG=65' "$D/socfreq.conf")" "1" "执行前 CPU_PCT_BIG 是 65"
 OUT=$(run_act "$UP
 $UP
