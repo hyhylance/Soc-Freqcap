@@ -437,8 +437,14 @@ done
 exit 0
 EOF
 chmod +x "$B/getevent"
-env SOCFREQ_DATA_DIR="$D" T="$T" SEQ="$SEQ" FROZENDATE=1 PATH="$B:$ORIG_PATH" \
-  sh "$M/action.sh" > "$T/out13" 2>&1 &
+if command -v python3 >/dev/null 2>&1 && python3 -c 'import os,signal; assert hasattr(signal,"SIGPIPE")' 2>/dev/null; then
+  env SOCFREQ_DATA_DIR="$D" T="$T" SEQ="$SEQ" FROZENDATE=1 PATH="$B:$ORIG_PATH" \
+    python3 -c 'import os,signal,sys; signal.signal(signal.SIGPIPE,signal.SIG_DFL); os.execvp(sys.argv[1],sys.argv[1:])' \
+    sh "$M/action.sh" > "$T/out13" 2>&1 &
+else
+  env SOCFREQ_DATA_DIR="$D" T="$T" SEQ="$SEQ" FROZENDATE=1 PATH="$B:$ORIG_PATH" \
+    sh "$M/action.sh" > "$T/out13" 2>&1 &
+fi
 _P13=$!
 _w=0
 while [ ! -f "$T/in_getevent" ] && [ "$_w" -lt 100 ]; do
