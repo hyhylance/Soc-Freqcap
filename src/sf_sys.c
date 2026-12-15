@@ -408,8 +408,8 @@ int write_num(const char *path, long val) {
 int write_str(const char *path, const char *val) {
   int flags = O_WRONLY;
 #ifdef SF_TEST
-  /* Regular fixture files must simulate the value replacement of sysfs. */
-  if (!strncmp(path, TMP_RUN "/", sizeof(TMP_RUN "/") - 1)) flags |= O_TRUNC;
+  /* Regular fixture files outside sysfs/procfs must simulate sysfs value replacement. */
+  if (strncmp(path, "/sys/", 5) && strncmp(path, "/proc/", 6)) flags |= O_TRUNC;
 #endif
   int fd = open(path, flags);
   if (fd < 0) return -1;
