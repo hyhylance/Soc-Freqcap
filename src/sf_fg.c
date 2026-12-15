@@ -943,10 +943,10 @@ void screen_state_init(void) {
       struct dirent *e;
       while ((e = readdir(d))) {
         if (e->d_name[0] == '.') continue;
-        char t[224];
+        char t[320];
         snprintf(t, sizeof t, "/sys/class/backlight/%s/brightness", e->d_name);
-        if (!access(t, F_OK)) {
-          snprintf(g_scr_path, sizeof g_scr_path, "%s", t);
+        if (strlen(t) < sizeof g_scr_path && !access(t, F_OK)) {
+          memcpy(g_scr_path, t, strlen(t) + 1);
           g_scr_invert = 0;
           break;
         }

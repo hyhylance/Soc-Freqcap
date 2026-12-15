@@ -489,7 +489,7 @@ static int bg_uclamp_write(const char *path, const char *val) {
 int g_cpuset_static, g_cpuset_bg_cfg;
 
 /* Runtime system tuning is another owned layer, not a boot-global setting. */
-static int g_sys_tuned, g_wifi_tuned;
+int g_sys_tuned, g_wifi_tuned;
 
 void sys_tune_release(void) {
   str_restore_all(SYS_TUNE_JOURNAL, "系统参数");
@@ -1068,7 +1068,9 @@ int load_app_modes_from(const char *path) {
         break;
       }
     if (dup) continue;      /* 同一包重复出现：取后一条，不再加一行 */
-    snprintf(g_modes[g_nmode].pkg, PKG_LEN, "%s", pkg);
+    size_t pkgl = strlen(pkg);
+    if (pkgl >= PKG_LEN) continue;
+    memcpy(g_modes[g_nmode].pkg, pkg, pkgl + 1);
     g_modes[g_nmode].pct = pct;
     g_modes[g_nmode].big = bigv;
     g_modes[g_nmode].little = litv;
@@ -1455,7 +1457,7 @@ void load_cfg(void) {
     char *e = v + strlen(v);
     while (e > v && isspace((unsigned char)e[-1])) *--e = 0;
     if (strlen(v) < sizeof cfg.screen_state_path)
-      snprintf(cfg.screen_state_path, sizeof cfg.screen_state_path, "%s", v);
+      memcpy(cfg.screen_state_path, v, strlen(v) + 1);
   }
   if (cfg_get("UCLAMP_TOP", v) == 0) cfg.uclamp_top = clampi(atoi(v), 0, 100, 0);
   if (cfg_get("UCLAMP_FG", v) == 0) cfg.uclamp_fg = clampi(atoi(v), 0, 100, 0);
@@ -1468,7 +1470,7 @@ void load_cfg(void) {
     char *e = v + strlen(v);
     while (e > v && isspace((unsigned char)e[-1])) *--e = 0;
     if (strlen(v) < sizeof cfg.batt_current_path)
-      snprintf(cfg.batt_current_path, sizeof cfg.batt_current_path, "%s", v);
+      memcpy(cfg.batt_current_path, v, strlen(v) + 1);
   }
   if (cfg_get("BATT_CURRENT_UNIT", v) == 0) {
     if (!strcasecmp(v, "ma")) {
@@ -1611,7 +1613,8 @@ void load_cfg(void) {
           v[0] = 0;
           break;
         }
-      if (v[0]) snprintf(cfg.governor, sizeof cfg.governor, "%s", v);
+      if (v[0] && strlen(v) < sizeof cfg.governor)
+        memcpy(cfg.governor, v, strlen(v) + 1);
     }
   } else if (cfg_key_present("CPU_GOVERNOR")) {
     /* "不干预"写成空值：保留空，运行时/退出时按快照还原原调速器。 */
@@ -1625,7 +1628,8 @@ void load_cfg(void) {
     cfg.camera_hold = (!strcmp(v, "0") || !strcasecmp(v, "false")) ? 0 : 1;
   if (cfg_get("CAMERA_HOLD_PCT", v) == 0) cfg.camera_hold_pct = clampi(atoi(v), 40, 100, 80);
   if (cfg_get("CAMERA_HOLD_PKGS", v) == 0) {
-    snprintf(cfg.camera_pkgs, sizeof cfg.camera_pkgs, "%s", v);
+    snprintf(cfg.camera_pkgs, sizeof cfg.camera_pkgs, "%.*s",
+             (int)(sizeof cfg.camera_pkgs - 1), v);
   }
   if (cfg_get("FSM_JOINT", v) == 0)
     cfg.fsm_joint = (!strcmp(v, "0") || !strcasecmp(v, "false")) ? 0 : 1;

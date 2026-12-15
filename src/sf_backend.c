@@ -827,7 +827,7 @@ static int g_govkn[GOV_LEVELS][GOV_TIER_N];
 static struct gov_kv g_govcl[GOV_LEVELS][MAX_POLICY][GOV_KV_MAX];
 static int g_govcln[GOV_LEVELS][MAX_POLICY];
 static int g_gov_have;
-static char g_gov_applied[128][128];
+static char g_gov_applied[128][320];
 int  g_gov_applied_n;
 static long g_gov_log_at;   /* 调速器工作点写入日志的 60s 限流时刻 */
 
@@ -1002,7 +1002,7 @@ static int gov_write_hispeed_load(long load) {
     if (!write_journaled(NODES_JOURNAL, path, load)) {
       n++;
       if (g_gov_applied_n < 128) {
-        snprintf(g_gov_applied[g_gov_applied_n], 128, "%s", path);
+        snprintf(g_gov_applied[g_gov_applied_n], sizeof g_gov_applied[0], "%s", path);
         g_gov_applied_n++;
       }
     }
@@ -1044,7 +1044,7 @@ void suppress_gov_apply(void) {
       if (!write_journaled(NODES_JOURNAL, path, val)) {
         n++;
         if (g_gov_applied_n < 128) {
-          snprintf(g_gov_applied[g_gov_applied_n], 128, "%s", path);
+          snprintf(g_gov_applied[g_gov_applied_n], sizeof g_gov_applied[0], "%s", path);
           g_gov_applied_n++;
         }
       }
@@ -1072,7 +1072,7 @@ void suppress_gov_apply(void) {
       if (!write_journaled(NODES_JOURNAL, path, val)) {
         n++;
         if (g_gov_applied_n < 128) {
-          snprintf(g_gov_applied[g_gov_applied_n], 128, "%s", path);
+          snprintf(g_gov_applied[g_gov_applied_n], sizeof g_gov_applied[0], "%s", path);
           g_gov_applied_n++;
         }
       }

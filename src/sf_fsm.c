@@ -952,6 +952,8 @@ int smart_on_enter_screen_off(int keep) {
 }
 
 
+static void smart_fsm_enter(int s, const char *why);
+
 void smart_request_warmup(void) {
   /* 亮屏直接进中载；切前台预热默认关闭。 */
   g_smart_warmup = 0;

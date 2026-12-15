@@ -39,7 +39,7 @@ const char *gpu_policy_source(void) {
    这两个症状之前分不清，就是因为没有它。 */
 static void log_heartbeat(void) {
   static long last;
-  static char prev[192];
+  static char prev[384];
   long now = mono_sec();
   long p0max = 0;
   if (g_npol > 0) {
@@ -47,13 +47,13 @@ static void log_heartbeat(void) {
     snprintf(pth, sizeof pth, "%s/scaling_max_freq", g_pol[0].dir);
     p0max = read_num(pth);
   }
-  char cur[192];
+  char cur[384];
   snprintf(cur, sizeof cur, "screen=%s state=%s fg=%s p0max=%ld",
            g_screen_off ? "off" : "on", g_state, g_fg[0] ? g_fg : "-", p0max);
   /* 状态没变就 10 分钟一条；变了立刻打。原来固定 60s 一条会刷屏。 */
   if (last && !strcmp(cur, prev) && now - last < 600) return;
   last = now;
-  snprintf(prev, sizeof prev, "%s", cur);
+  memcpy(prev, cur, strlen(cur) + 1);
   log("心跳 %s", cur);
 }
 
@@ -128,7 +128,7 @@ void publish_status(void) {
   char buf[8192];
   size_t n = 0;
   /* 生效中的应用档位。"" 表示没有专属档位，走全局百分比。 */
-  char mode[16], gmode[8];
+  char mode[16], gmode[16];
   if (g_app_pct == MODE_FULL) snprintf(mode, sizeof mode, "full");
   else if (g_app_big > 0 || g_app_little > 0)
     snprintf(mode, sizeof mode, "%d/%d", g_app_big, g_app_little);
@@ -401,7 +401,9 @@ static int lock_has_pid(void) {
  * 不做这一步的话，新版本永远起不来，用户看到的就是"改了没效果"。 */
 static int takeover_foreign(void) {
   char self[128] = {0};
-  (void)readlink("/proc/self/exe", self, sizeof self - 1);
+  ssize_t rl = readlink("/proc/self/exe", self, sizeof self - 1);
+  if (rl > 0) self[rl] = 0;
+  else self[0] = 0;
   if (!self[0]) return 0;
   int killed = 0;
   DIR *d = opendir("/proc");

@@ -537,6 +537,7 @@ extern struct smart_state g_sm;
 extern int g_fps_last_x10, g_fps_last_p95_ms, g_fps_relief;
 
 extern struct gpu g_gpu;
+extern char ovr_gpu_max[256], ovr_gpu_min[256], ovr_gpu_freqs[512];
 extern const char *g_boost_path, *g_boost_source, *g_boost_status;
 extern int g_boost_owned;
 
@@ -562,7 +563,7 @@ extern struct ai_app_cap g_ai_active;
 extern int g_ai_strategy;
 extern long g_ai_cpu_floor[MAX_POLICY], g_ai_cpu_opp[MAX_POLICY];
 extern unsigned char g_ai_cpu_pct[MAX_POLICY];
-extern int g_dnd_engaged;
+extern int g_dnd_engaged, g_sys_tuned, g_wifi_tuned;
 
 extern int g_ppm_ok, g_ppm_enabled, g_ppm_lines, g_msm_ok;
 extern char g_msm_max_path[128];
@@ -575,7 +576,8 @@ extern char g_fg_src[8];
 extern enum ai_fg_evidence g_ai_fg_evidence;
 extern int g_fg_window_evidence, g_game_exit_evidence, g_cam_hold;
 
-extern long g_min_writes, g_min_fails, g_min_next[MAX_POLICY], g_min_target[MAX_POLICY];
+extern int g_min_fails;
+extern long g_min_writes, g_min_next[MAX_POLICY], g_min_target[MAX_POLICY];
 extern int g_min_giveup[MAX_POLICY];
 extern long g_sup_stuck[MAX_POLICY];
 extern int g_sup_up_n, g_sup_fall_n, g_sup_last_busy, g_sup_release_n, g_sup_chg_pause;
@@ -811,7 +813,8 @@ void lrn_save(void);
 int lrn_alpha_now(int *out_raw, int *out_conf, int *out_bucket);
 void batt_policy_update(int pct, int charging);
 int batt_alpha_floor(int pct, int charging);
-int charge_aware_alpha(int a, int charging, int screen_on, int dc, int w, int min_pct);
+int charge_aware_alpha(int a, int charging, int screen_on, int dc, int w,
+                       int night_ov, int lowbat_ov, int veto);
 int min_in_window(int m, int from, int to);
 void night_ewma(int *cur, int sample);
 void night_load(void);

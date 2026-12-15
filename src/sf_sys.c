@@ -296,7 +296,7 @@ static void tmp_link(const char *target, const char *link) {
     if (!strcmp(cur, target)) return;
   }
   unlink(link);
-  symlink(target, link);
+  if (symlink(target, link)) {}
 }
 
 void tmp_runtime_init(void) {
@@ -497,7 +497,7 @@ long snap_best_from_list(const char *list, long want) {
 }
 
 /* 兼容旧自检：没有候选时保留原值。snap_freq 自己用 snap_best_from_list。 */
-static long __attribute__((unused)) snap_from_list(const char *list, long want) {
+long snap_from_list(const char *list, long want) {
   long v = snap_best_from_list(list, want);
   return v > 0 ? v : want;
 }
@@ -659,7 +659,7 @@ long window_floor(const struct policy *p, long cap) {
 static char ovr_dir[MAX_POLICY][224];
 static long ovr_hw[MAX_POLICY];
 static int ovr_n;
-static char ovr_gpu_max[256], ovr_gpu_min[256], ovr_gpu_freqs[512];
+char ovr_gpu_max[256], ovr_gpu_min[256], ovr_gpu_freqs[512];
 
 void ovr_load(void) {
   FILE *f = fopen(OVR_FILE, "r");

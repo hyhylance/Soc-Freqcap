@@ -1262,19 +1262,6 @@ void caps_patrol_ex(int force, unsigned ai_groups) {
     long want = cap_with_cat(&g_pol[i], g_pol[i].cap);
     long now = mono_sec();
     int retest = 0;
-    /* 平台把 min 钉在比封顶更高的位置时，内核不允许 max < min：
-       这时再写封顶只会被夹回来（表现为"上限锁死在 1.5~2GHz、降不下去"）。
-       按 V2.0 的语义让给平台——不跟它抢，等平台下限放开再接管。 */
-    if (g_min_pinned[i] > 0 && g_min_pinned[i] > want) {
-      static long last_pin_log;
-      long nowp = mono_sec();
-      if (nowp - last_pin_log >= 600) {
-        last_pin_log = nowp;
-        log("%s 平台下限 %ld 高于封顶 %ld，本簇交还平台（下限放开后自动接管）",
-            g_pol[i].name, g_min_pinned[i], want);
-      }
-      continue;
-    }
     /* 目标本身不可信（算出溢出/被污染）就别写：写下去会把整簇锁死 */
     if (!freq_sane(&g_pol[i], want)) {
       if (now - g_capfloor_log_at >= 600) {

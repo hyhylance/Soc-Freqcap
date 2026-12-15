@@ -147,7 +147,7 @@ static int zip_walk(const char *apk, struct zip_pick *pk) {
       uint16_t elen = (uint16_t)ai_r16(buf, (size_t)got, p + 30);
       uint16_t clen = (uint16_t)ai_r16(buf, (size_t)got, p + 32);
       if (p + 46u + nlen > end) break;
-      if (nlen + 1 <= sizeof nm) {
+      if ((size_t)nlen + 1 <= sizeof nm) {
         /* 补 NUL 再比：中央目录里的名字没有结尾 0，
            直接 strstr/strcmp 会顺着读到下一条条目的 PK\x01\x02 里去 */
         memcpy(nm, buf + p + 46, nlen);
