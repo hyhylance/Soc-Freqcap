@@ -710,6 +710,11 @@ int foreground_pkg_throttled_ex(char *out, int force) {
         if (!fg_top_app_fast(fast2, sizeof fast2) && !g_ai_fast_mixed && !strcmp(fast2, c_pkg))
           g_ai_fg_evidence = AI_FG_INFERRED;
       }
+      if (!is_game(c_pkg) && (c_ok == 1 || g_ai_fg_evidence != AI_FG_UNKNOWN)) {
+        snprintf(g_fg_cache, sizeof g_fg_cache, "%s", c_pkg);
+        g_fg_cache_ok = 1;
+        g_fg_probed_at = mono_sec() ? mono_sec() : 1;
+      }
       snprintf(out, PKG_LEN, "%s", c_pkg);
       snprintf(g_fg_src, sizeof g_fg_src, "acc");
       return 0;

@@ -103,8 +103,10 @@ static int sf_ktune_checks(const char *dir) {
   int held = 0;
   sf_check(kfloor_learn(&kp, 1382400, 1497600, 883200, tnow) == 1 &&
            kfloor_apply(&kp, 1017600, tnow + 1, &held) == 1497600 && held == 1 &&
-           kfloor_apply(&kp, 1017600, tnow + 35, &held) == 1017600 && held == 0,
-           "内核夹持底线：学习 1497600 后退避期内不硬写低目标，到期重探", NULL);
+           kfloor_apply(&kp, 1017600, tnow + 35, &held) == 1017600 && held == 0 &&
+           kfloor_backoff_sec(1) == 30 && kfloor_backoff_sec(2) == 60 &&
+           kfloor_backoff_sec(4) == 180,
+           "内核夹持底线：学习 1497600 后退避期内不硬写低目标，到期重探且退避封顶 180s", NULL);
   int pp = -1, pn = 0;
   int c0 = smart_prime_confirm(2, 1, &pp, &pn);
   int c1 = smart_prime_confirm(c0, 1, &pp, &pn);

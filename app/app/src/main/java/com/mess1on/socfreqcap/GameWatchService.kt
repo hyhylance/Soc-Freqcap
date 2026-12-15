@@ -32,6 +32,7 @@ class GameWatchService : AccessibilityService() {
         /** 与 socfreqd.c 的 FG_ACC_FILE 最后一段必须一致。 */
         const val FILE_NAME = "fg_acc"
         private const val HEARTBEAT_MS = 20_000L
+        private const val FORGET_DEBOUNCE_MS = 1_500L
         private const val TAG = "sf-acc"
 
         /** 服务是否已在系统里启用。 */
@@ -75,12 +76,13 @@ class GameWatchService : AccessibilityService() {
     private var lastPkg: String? = null
     private var lastEvalMs = -300L
     private var trailingQueued = false
+    private val pendingForget = Runnable { forgetHintNow() }
     private val trailing = Runnable {
         trailingQueued = false
         if (interactive()) {
             lastEvalMs = android.os.SystemClock.uptimeMillis()
             val pkg = mainAppFromWindows()
-            if (pkg == null) forgetHint() else write(pkg, false)
+            if (pkg == null) scheduleForgetHint() else write(pkg, false)
         }
     }
 
@@ -94,7 +96,7 @@ class GameWatchService : AccessibilityService() {
                 // 先重新枚举窗口：切换瞬间的事件可能被系统丢掉
                 val cur = mainAppFromWindows()
                 if (cur != null) write(cur, true)
-                else forgetHint()
+                else scheduleForgetHint()
             }
             ui.postDelayed(this, HEARTBEAT_MS)
         }
@@ -181,10 +183,15 @@ class GameWatchService : AccessibilityService() {
         }
         lastEvalMs = now
         val pkg = mainAppFromWindows()
-        if (pkg == null) forgetHint() else write(pkg, false)
+        if (pkg == null) scheduleForgetHint() else write(pkg, false)
     }
 
-    private fun forgetHint() {
+    private fun scheduleForgetHint() {
+        ui.removeCallbacks(pendingForget)
+        ui.postDelayed(pendingForget, FORGET_DEBOUNCE_MS)
+    }
+
+    private fun forgetHintNow() {
         lastPkg = null
         File(filesDir, FILE_NAME).delete()
     }
@@ -196,12 +203,14 @@ class GameWatchService : AccessibilityService() {
     override fun onDestroy() {
         ui.removeCallbacks(heartbeat)
         ui.removeCallbacks(trailing)
+        ui.removeCallbacks(pendingForget)
         File(filesDir, FILE_NAME).delete()
         super.onDestroy()
     }
 
     private fun write(pkg: String?, heartbeatOnly: Boolean) {
         if (pkg.isNullOrEmpty()) return
+        ui.removeCallbacks(pendingForget)
         if (!heartbeatOnly && pkg == lastPkg) return
         var out: FileOutputStream? = null
         try {

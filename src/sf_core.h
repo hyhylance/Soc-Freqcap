@@ -50,7 +50,7 @@ int sf_test_pool_str(const uint8_t *p, size_t n, uint32_t idx, char *out, size_t
 #define SF_DATADIR "/data/adb/soc_freqcap"
 #endif
 #ifndef SF_VERSION
-#define SF_VERSION "2.6 Beta7"
+#define SF_VERSION "2.6 Beta8"
 #endif
 
 #define CPUFREQ "/sys/devices/system/cpu/cpufreq"

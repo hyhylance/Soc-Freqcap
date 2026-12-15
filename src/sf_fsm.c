@@ -690,7 +690,8 @@ void lrn_sess_commit(void) {
   else                                                    trust = LRN_TW_PARTIAL;
   if (trust == LRN_TW_DIRTY) {
     g_learning_note = "insufficient";
-    log("智能学习：会话脏（%lds / %d 拍 / 充电%d），不学", dur, g_ls.ticks, charging);
+    if (cfg.log_verbose || (dur >= 15 && g_ls.ticks >= 5))
+      log("智能学习：会话脏（%lds / %d 拍 / 充电%d），不学", dur, g_ls.ticks, charging);
     return;
   }
 

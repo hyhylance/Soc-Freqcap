@@ -805,7 +805,7 @@ window.addEventListener('error', function (e) {
     <h1 id="pageTitle">Soc智能限频</h1>
     <div class="appbar-s" id="pageSub">
       <span>梦笙Mess1on &amp; Ktwo ·</span>
-      <span class="verpill capsule" id="verPill">V2.6 Beta7</span>
+      <span class="verpill capsule" id="verPill">V2.6 Beta8</span>
     </div>
   </div>
   <button class="iconbtn" id="themeBtn" type="button" aria-label="切换主题">
@@ -1712,9 +1712,11 @@ function renderCapReadback(s) {
       return 'CPU ' + (['超大核','大核2','大核','小核'][Number(v[0])] || '') + '：' +
         mhz(v[3],1000) + ' / ' + mhz(v[6],1000) + (v[5] === '1' ? ' · 模块请求待恢复' : '');
     }
-    var tail = v[5] === '1'
-      ? ' · 等待确认'
-      : (Number(v[3]) > 0 && Number(v[2]) > 0 && Number(v[3]) < Number(v[2]) ? ' · 系统/温控压更低' : '');
+    var curHz = Number(v[3]), tgtHz = Number(v[2]);
+    var clamp = (curHz > 0 && tgtHz > 0)
+      ? (curHz < tgtHz ? ' · 系统/温控压更低' : curHz > tgtHz ? ' · 系统/内核锁底线' : '')
+      : '';
+    var tail = v[5] === '1' ? ' · 等待确认' : clamp;
     return 'CPU ' + (['超大核','大核2','大核','小核'][Number(v[0])] || '') + '：' +
       [mhz(v[1],1000), mhz(v[2],1000), mhz(v[3],1000)].join(' / ') + '　' + (sources[v[4]] || '') +
       tail;

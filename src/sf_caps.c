@@ -352,16 +352,27 @@ void cpu_min_reset_backoff(const char *why) {
   if (any && why) log("CPU 下限：%s，退避清零重新探底", why);
 }
 
-/* 平台帽（max 侧）清零：配置/状态/亮屏/插拔电一变就重探，别把旧帽带过去。 */
+static int cap_backoff_clear(struct policy *p) {
+  int any = p->vcap > 0 || p->kfloor > 0 || p->unreach_cap > 0;
+  p->vcap = 0;
+  p->vcap_at = 0;
+  p->vcap_fails = 0;
+  p->kfloor = 0;
+  p->kfloor_at = 0;
+  p->kfloor_fails = 0;
+  p->unreach_cap = 0;
+  p->unreach_got = 0;
+  p->unreach_at = 0;
+  return any;
+}
+
+/* 平台帽与内核夹持退避清零：配置/状态/亮屏/插拔电一变就重探，别把旧约束带过去。 */
 static void cap_vendor_reset(const char *why) {
   int any = 0;
   for (int i = 0; i < g_npol; i++) {
-    if (g_pol[i].vcap > 0) any = 1;
-    g_pol[i].vcap = 0;
-    g_pol[i].vcap_at = 0;
-    g_pol[i].vcap_fails = 0;
+    if (cap_backoff_clear(&g_pol[i])) any = 1;
   }
-  if (any && why) log("CPU 上限：%s，平台帽记忆清零重探", why);
+  if (any && why) log("CPU 上限：%s，平台帽与夹持记忆清零重探", why);
 }
 
 /* 配置/状态刚变过：清掉 30 秒节流与退避，下一拍立刻按新下限写一次。 */
@@ -799,9 +810,9 @@ long vcap_backoff_sec(int fails) {
   return step[fails >= 4 ? 3 : fails - 1];
 }
 
-/* 内核夹持底线退避阶梯：30 → 120 → 300 → 600 秒，避免 SM8850 等平台底线反复硬写刷屏。 */
+/* 内核夹持底线退避阶梯：30 → 60 → 120 → 180 秒，避免瞬时 boost 导致长达 10 分钟锁在高位。 */
 long kfloor_backoff_sec(int fails) {
-  static const long step[] = {30, 120, 300, 600};
+  static const long step[] = {30, 60, 120, 180};
   if (fails <= 1) return step[0];
   return step[fails >= 4 ? 3 : fails - 1];
 }
@@ -1328,9 +1339,9 @@ void caps_patrol_ex(int force, unsigned ai_groups) {
     /* 不把别人的低帽当作可提升的模块帽（包括配置强刷）。 */
     if (cur < want && !cpu_cap_owned(&g_pol[i], cur)) continue;
     want = cpu_cap_limit_raise(&g_pol[i], cur, want);
-    /* 同一目标、同一回读值刚刚已经证明写不动：10 分钟内不再重试。 */
+    /* 同一目标、同一回读值刚刚已经证明写不动：3 分钟内不再重试。 */
     if (!retest && want == g_pol[i].unreach_cap && cur == g_pol[i].unreach_got &&
-        now - g_pol[i].unreach_at < 600)
+        now - g_pol[i].unreach_at < 180)
       continue;
     /* 内核/平台可能把允许下限锁在 cpuinfo_min 之上（本机 1,017,600）。 */
     char mpath[224];
@@ -1718,6 +1729,8 @@ void enter_screen_off(void) {
       apply_gpu_cap(1);
     }
     g_app[0] = 0;
+    /* 亮屏时的瞬时 boost 不得带入熄屏轻巡检 */
+    for (int i = 0; i < g_npol; i++) cap_backoff_clear(&g_pol[i]);
     /* 充电地板在熄屏时不参与（eff_pct/gpu_target 已按 g_screen_off 跳过） */
     if (global_cap) assign_pct(g_pol, g_npol);
     g_gpu.yield_until = 0;

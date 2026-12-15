@@ -890,12 +890,11 @@ ds_freeze_restore_if_any() {
     DS_FREEZE_ENABLED="$_en"
     if [ -f "$DS_FREEZE_LEDGER" ]; then
         ds_freeze_thaw_all
-        return 0
-    fi
-    if [ -n "$ds_freeze_group" ] && [ -d "$ds_freeze_group" ]; then
+    elif [ -n "$ds_freeze_group" ] && [ -d "$ds_freeze_group" ]; then
         ds_freeze_group_reset
         log_ds "发现残留冻结组，已解冻并清理"
     fi
+    ds_freeze_probe
     return 0
 }
 
@@ -1557,14 +1556,14 @@ ds_screen_event() {
             fi
         fi
         (
+            trap - 0 1 2 3 15
             rm -f "$DS_EVENT_FIFO"
             mkfifo "$DS_EVENT_FIFO" 2>/dev/null || exit 0
-            logcat -b events -s screen_toggled -T "$stamp" > "$DS_EVENT_FIFO" 2>/dev/null &
+            timeout "${ds_wait_sec:-$DS_ACTIVE_TICK}" logcat -b events -s screen_toggled -T "$stamp" > "$DS_EVENT_FIFO" 2>/dev/null &
             lp=$!
-            ( sleep "${ds_wait_sec:-$DS_ACTIVE_TICK}"; kill "$lp" 2>/dev/null ) &
-            wd=$!
             grep -m1 'screen_toggled' < "$DS_EVENT_FIFO" > "$DS_EVENT_TMP"
-            kill "$lp" "$wd" 2>/dev/null
+            ds_kill_children "$lp"
+            wait "$lp" 2>/dev/null
             rm -f "$DS_EVENT_FIFO"
         ) &
         wp=$!
@@ -1606,19 +1605,32 @@ ds_screen_event() {
     return 1
 }
 
+# 计算下一次深睡维护等待秒数：首次 60s Doze 触发前、闹钟重试期与已收口复查均按最近期限收口。
+ds_next_wait_sec() {
+    local t="${1:-$(now)}" w="$DS_ACTIVE_TICK" left
+    if [ "$ds_doze_sent" != "1" ] && [ "$DS_DOZE_ENABLED" = "1" ]; then
+        if [ "$ds_doze_checked" -gt 0 ]; then
+            left=$((ds_doze_checked + DS_DOZE_RETRY - t))
+        elif [ "$ds_screen_off_ts" -gt 0 ]; then
+            left=$((ds_screen_off_ts + DS_DOZE_AT - t))
+        else
+            left="$DS_DOZE_AT"
+        fi
+        [ "$left" -lt "$w" ] && w="$left"
+    elif [ "$ds_doze_sent" = "1" ] && [ "$ds_doze_next" -gt 0 ]; then
+        left=$((ds_doze_next - t))
+        [ "$left" -lt "$w" ] && w="$left"
+    fi
+    [ "$w" -lt 5 ] && w=5
+    echo "$w"
+}
+
 # 已在深睡中的主循环：冻结窗口内 2 秒一步，之后只等事件/维护轮。
 ds_active_wait() {
-    local t left
+    local t
     while [ "$ds_active" = "1" ] && [ "$ds_quit" != "1" ]; do
         t=$(now)
-        # Doze 复查点可能比维护轮密（1 分钟、5 分钟），到点前就少睡一会儿；
-        # 否则 300 秒的维护轮会把 1 分钟那次直接睡过去。
-        ds_wait_sec=$DS_ACTIVE_TICK
-        if [ "$ds_doze_sent" = "1" ] && [ "$ds_doze_next" -gt 0 ]; then
-            left=$((ds_doze_next - t))
-            [ "$left" -lt "$ds_wait_sec" ] && ds_wait_sec="$left"
-        fi
-        [ "$ds_wait_sec" -lt 5 ] && ds_wait_sec=5
+        ds_wait_sec="$(ds_next_wait_sec "$t")"
         ds_screen_event
         if [ "$ds_event_on" = "1" ]; then
             ds_exit "亮屏"

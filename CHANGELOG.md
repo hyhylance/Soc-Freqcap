@@ -1,3 +1,11 @@
+## V2.6 Beta8 ｜ versionCode 26008（Doze 60s 触发修复、内核底线速释与无障碍防闪断版）
+
+- **修复深度睡眠 60 秒 Doze 收口在 5 分钟内熄屏从不触发的问题**：`scripts/deep_sleep.sh` 新增 `ds_next_wait_sec()`，首次进深睡尚未发送 `force-idle`（`ds_doze_sent=0`）时按 `ds_screen_off_ts + DS_DOZE_AT` 计算等待时长（约 40s，闹钟重试期按 `DS_DOZE_RETRY=60s`），不再盲睡满 300s 导致 1~4 分钟熄屏跳过系统 Doze。
+- **修复 `deep_sleep.sh` 误报 `冻结后端 v2` 与唤醒残留子 Shell 进程**：`ds_freeze_restore_if_any()` 在解冻收尾后重新探测还原 `ds_freeze_backend="off"`；`ds_screen_event()` 后台子 Shell 清除继承 `trap` 并为 `sleep` 超时看守注册 `SIGTERM` 清理，避免亮屏唤醒后残留 300s `deep_sleep.sh`/`sleep` 子进程。
+- **解除 `policy0`/`policy6` 受瞬时平台升频拖累长达 10 分钟锁在高位的问题**：`sf_caps.c` 将 `kfloor_backoff_sec()` 封顶由 `600s` 收紧至 `180s`（`30/60/120/180s`），将 `caps_patrol_ex()` `unreach_at` 退避同步收紧至 `180s`；抽出 `cap_backoff_clear()` 并在 `cap_vendor_reset()`（亮屏/切模式）与 `enter_screen_off()` 保持封顶路径同时清零 `vcap`/`kfloor`/`unreach` 记忆；WebUI `renderCapReadback()` 新增 `· 系统/内核锁底线` 标注。
+- **消除应用切换/浮窗瞬间的无障碍 `fg_acc` 删除与 `fg=-` 闪断**：`GameWatchService.kt` 对窗口枚举返回 `null` 增加 `1500ms` 防抖延迟再清理 `fg_acc`（有效窗口一回来即取消）；`src/sf_fg.c` 在已验证非游戏窗口期刷新 `g_fg_cache` 与时间戳，保证异步 `dumpsys` 飞行期间不闪回 `-`。
+- **降噪智能学习短时切应用日志**：`lrn_sess_commit()` 将 `<15s` 或 `<5` 拍的瞬时 `会话脏，不学` 日志收入 `LOG_VERBOSE`，减少频繁切桌面/搜索框的日志刷屏。
+
 ## V2.6 Beta7 ｜ versionCode 26007（智能调度稳态优化与系统限频可读性增强版）
 
 - **收敛 `FSM_FPS_GUARD` (`ktufps`) 误触发与 2 秒抖动**：新增 `sf_fps_app_eligible()`，过滤视频（`CAT_VIDEO`）、阅读（`CAT_READING`）、桌面及低负载静态页面；将触发阈值提高至 `cpu >= 40` / `core_peak >= 65` / `gpu >= 35` 且要求 `fsamp >= 15` 才采纳结果，并在高温/低电或退出适格场景时同步清零 `fps_relief_until` 与连击计数，消除 Douyin 等视频场景误拉天花板及 `0 ↔ 15` 震荡。

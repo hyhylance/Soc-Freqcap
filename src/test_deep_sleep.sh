@@ -590,6 +590,18 @@ DS_STATUS="$DS_HINT_LINK" ds_daemon_hint_read
 ok "$_dh_fresh" "0" "pid 不存在时自动失效，不信任过期状态文件"
 rm -f "$DS_HINT_LINK" "$DS_HINT_TARGET"
 
+echo "== 首次 60s Doze 等待时长与冻结后端状态还原 =="
+_nt=1000
+ds_doze_sent=0; DS_DOZE_ENABLED=1; ds_doze_checked=0; ds_screen_off_ts=980
+ok "$(ds_next_wait_sec "$_nt")" "40" "首次进深睡尚未 Doze 时只睡到第 60s（40s），不再盲睡 300s"
+ds_doze_checked=1000
+ok "$(ds_next_wait_sec 1000)" "60" "闹钟/失败重试按 DS_DOZE_RETRY=60s 等待"
+ds_doze_sent=1; ds_doze_next=1060
+ok "$(ds_next_wait_sec 1000)" "60" "已收口后按 ds_doze_next 复查点等待"
+DS_FREEZE_ENABLED=0
+ds_freeze_restore_if_any
+ok "$ds_freeze_backend" "off" "冻结清理收尾后恢复 ds_freeze_backend=off，不误报 v2"
+
 echo
 if [ "$fail" -eq 0 ]; then echo "全部通过 ($pass)"; else echo "$fail 项失败 / $pass 项通过"; fi
 exit "$fail"
