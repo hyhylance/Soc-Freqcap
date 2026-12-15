@@ -214,6 +214,13 @@ void set_caps(int app_pct, const char *why) {
   set_caps_tiers(app_pct, 0, 0, why);
 }
 
+int sup_light(void) { return cfg.sup_style == 2; }
+int sup_power(void) { return cfg.sup_style != 0; }
+/* 智能模式独占封顶：FSM 开了就不再叠动态封顶。 */
+int suppress_on(void) {
+  return cfg.suppress && cfg.strategy != 1;
+}
+
 /* 风格参数（SUP_STYLE）：均衡中间档 90%，省电 85% */
 static int sup_mid(void)        { return sup_power() ? 85 : 90; }
 static int sup_fall_ticks(void) { return sup_power() ? 2 : 3; }
